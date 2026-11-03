@@ -1,0 +1,79 @@
+import React, { useState } from "react";
+import { useResource, useWrite } from "../../core/query";
+import type { Shift } from "../../core/types";
+import { money, numberInput, today, validDate } from "../../core/format";
+import { Button, Detail, ErrorNotice, Field, Label, Row, Screen, Section, Stat } from "../../ui";
+import { type Capital, type Draft, type FinanceDoc, DeleteAction, DocCard, Form, ResourceStatus, amountField, dateField, newDocument, noteField, ready, useDocs, useFinance } from "./shared";
+import { countTotal, drawerSummary, parseCounts } from "./cash-model";
+
+export function CashScreen() {
+  const { path, outletId, dealer } = useFinance();
+  const docs = useDocs("sale,receipt,adjustment");
+  const shifts = useResource<Shift[]>(path("/api/shifts"));
+  const capital = useResource<Capital[]>(path("/api/capital"));
+  const settings = useResource<{ desk?: { businessDayEnd?: string } }>(path("/api/dealer"));
+  const queries = [docs, shifts, capital, settings];
+  const write = useWrite();
+  const [range, setRange] = useState({ from: today(), to: today() });
+  const [from, setFrom] = useState(range.from), [to, setTo] = useState(range.to);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<"opening" | "count" | null>(null);
+  const endTime = settings.data?.desk?.businessDayEnd ?? "00:00";
+  const summary = ready(queries) ? drawerSummary(shifts.data ?? [], docs.data ?? [], capital.data ?? [], range.from, range.to, endTime) : null;
+  const [initial, setInitial] = useState<Draft>(newDocument);
+  function showForm(kind: "opening" | "count") {
+    setInitial(kind === "opening" ? { ...newDocument(), docDate: range.to } : {
+      docDate: range.to,
+      ...Object.fromEntries(["10", "20", "50", "100", "200", "500", "coins"].map(key => [key, String(parseCounts(summary?.latestCount?.note)[key] ?? 0)])),
+    }); setForm(kind);
+  }
+  if (form) return <Form title={form === "opening" ? "Opening cash balance" : "Count drawer cash"} initial={initial}
+    fields={form === "opening" ? [dateField, amountField, noteField] : [
+      dateField, ...["10", "20", "50", "100", "200", "500"].map(key => ({ key, label: `₹${key} notes — quantity`, numeric: true })),
+      { key: "coins", label: "Coins — total rupees", numeric: true },
+    ]} busy={write.busy} onCancel={() => setForm(null)} onSave={async draft => {
+      const docDate = validDate(draft.docDate);
+      if (form === "opening") {
+        const amount = numberInput(draft.amount, "Opening cash", false);
+        await write.save("/api/documents", { outletId, kind: "adjustment", category: "opening_cash", status: "approved",
+          docDate, amount, net: amount, mode: "cash", note: draft.note.trim() });
+      } else {
+        const counts = Object.fromEntries(["10", "20", "50", "100", "200", "500", "coins"].map(key => {
+          const value = numberInput(draft[key] || "0", key === "coins" ? "Coins" : `₹${key} notes`);
+          if (key !== "coins" && (!Number.isInteger(value) || value > 100000)) throw new Error(`₹${key} note quantity must be a whole number up to 100000.`);
+          return [key, value];
+        }));
+        await write.save("/api/cash-drawer-count", { outletId, date: docDate, counts }, "PUT");
+      }
+      setForm(null);
+    }}>{draft => form === "count" ? <Stat label="Counted cash" value={money(countTotal(draft))} /> : <Label muted>Opening cash replaces the carried balance for this date. It is not added to it.</Label>}</Form>;
+  const openings = (docs.data ?? []).filter(doc => ["opening_cash", "drawer_cash_count"].includes(doc.category ?? "")
+    && doc.docDate.slice(0, 10) >= range.from && doc.docDate.slice(0, 10) <= range.to);
+  return <Screen title="Cash drawer" subtitle={`Business day starts ${endTime} IST`} refreshing={queries.some(query => query.isFetching)}
+    onRefresh={() => queries.forEach(query => { void query.refetch(); })}>
+    <Section><Field label="From (YYYY-MM-DD)" value={from} onChangeText={setFrom} />
+      <Field label="To (YYYY-MM-DD)" value={to} onChangeText={setTo} />
+      <ErrorNotice message={error} /><Button title="Apply dates" variant="secondary" onPress={() => {
+        try { validDate(from); validDate(to); if (from > to) throw new Error("From date must not be after To date.");
+          if ((Date.parse(to) - Date.parse(from)) / 86400000 > 3660) throw new Error("Select at most ten years.");
+          setRange({ from, to }); setError(null);
+        } catch (failure) { setError((failure as Error).message); }
+      }} /></Section>
+    <ResourceStatus queries={queries} />
+    {summary ? <><Section title="System cash">
+      <Stat label="Opening balance" value={money(summary.cashOpening)} /><Stat label="Cash sales collected" value={money(summary.cashSales)} />
+      <Stat label="Bank deposits" value={money(summary.deposited)} /><Stat label="Owner cash withdrawals" value={money(summary.withdrawn)} />
+      <Stat label="Expected drawer" value={money(summary.systemCash)} />
+      <Label muted>Opening + booked cash sales − deposits − cash withdrawals. Shift totals count once, not again per sale. Expenses and credit collections are not independently subtracted/added in this web drawer calculation.</Label>
+      {summary.latestCount ? <><Stat label="Counted on end date" value={money(summary.latestCount.net)} />
+        <Stat label="Counted − system" value={money(summary.latestCount.net - summary.systemCash)} tone={summary.latestCount.net === summary.systemCash ? "default" : "warning"} /></> : <Label muted>No drawer count saved for the end date.</Label>}
+    </Section>
+      {dealer ? <Row><Button title="Opening balance" onPress={() => showForm("opening")} /><Button title="Count cash" variant="secondary" onPress={() => showForm("count")} /></Row> : null}
+      {openings.map((doc: FinanceDoc) => <React.Fragment key={doc.id}><DocCard doc={doc} />
+        {doc.category === "drawer_cash_count" ? <Section><Detail data={parseCounts(doc.note)} /></Section> : dealer ? <DeleteAction busy={write.busy} onDelete={async reason => {
+          await write.save(`/api/documents/${doc.id}`, { reason }, "DELETE");
+        }} /> : null}
+      </React.Fragment>)}
+    </> : null}
+  </Screen>;
+}

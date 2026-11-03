@@ -1,0 +1,88 @@
+import { create } from "zustand";
+import { z } from "zod";
+import { api, configureAuth, messageOf } from "./api";
+import { readToken, storeToken } from "./storage";
+import type { Outlet, User } from "./types";
+import { sessionExpiresAt } from "./session-time";
+import { clearPrivateCache } from "./cache";
+
+interface Session {
+  user: User | null; token: string | null; outlets: Outlet[]; outletId: string;
+  ready: boolean; busy: boolean; error: string | null;
+  restore: () => Promise<void>;
+  login: (phone: string, password: string) => Promise<void>;
+  logout: (reason?: string) => Promise<void>;
+  setOutlet: (id: string) => void;
+}
+let attempt = 0;
+const userSchema = z.object({
+  id: z.string().min(1), name: z.string(),
+  role: z.enum(["super_admin", "owner", "manager", "staff", "credit_customer", "auditor", "accounts_auditor", "attendance"]),
+  phone: z.string().nullable().optional(), email: z.string().nullable().optional(),
+  staffType: z.enum(["cashier", "pump_boy", "supervisor", "air_boy", "dsm", "custom"]).nullable().optional(),
+  outletIds: z.array(z.string()).default([]),
+  permissionGrants: z.array(z.string()).default([]),
+  permissionRevokes: z.array(z.string()).default([]),
+  managerCanAssign: z.boolean().optional(),
+});
+const outletsSchema = z.array(z.object({ id: z.string(), name: z.string(), code: z.string(), brand: z.string().nullable().optional() }));
+async function loadIdentity(token: string, suppliedUser?: User) {
+  if (sessionExpiresAt(token) <= Date.now()) throw new Error("Your session has expired. Please sign in again.");
+  configureAuth(token, () => { void useSession.getState().logout("Your session has expired. Please sign in again."); });
+  const user = userSchema.parse(suppliedUser ?? await api<unknown>("/api/me"));
+  const outlets = outletsSchema.parse(await api<unknown>("/api/outlets"));
+  if (sessionExpiresAt(token) <= Date.now()) throw new Error("Your session has expired. Please sign in again.");
+  return { user, outlets };
+}
+export const useSession = create<Session>((set, get) => ({
+  user: null, token: null, outlets: [], outletId: "", ready: false, busy: false, error: null,
+  restore: async () => {
+    const activeAttempt = ++attempt;
+    set({ ready: false, error: null });
+    try {
+      const token = await readToken();
+      if (attempt !== activeAttempt) return;
+      if (!token) { set({ ready: true }); return; }
+      const { user, outlets } = await loadIdentity(token);
+      if (attempt !== activeAttempt) return;
+      clearPrivateCache();
+      set({ user, token, outlets, outletId: outlets[0]?.id ?? "", ready: true });
+    } catch (error) {
+      if (attempt !== activeAttempt) return;
+      configureAuth(null);
+      set({ ready: true, error: messageOf(error) });
+    }
+  },
+  login: async (phone, password) => {
+    if (get().busy) return;
+    const activeAttempt = ++attempt;
+    set({ busy: true, error: null });
+    try {
+      const result = await api<{ token: string; user: User }>("/api/login", { method: "POST", body: { phone: phone.trim(), password }, public: true });
+      if (attempt !== activeAttempt) return;
+      const identity = await loadIdentity(result.token, result.user);
+      if (attempt !== activeAttempt) return;
+      await storeToken(result.token);
+      if (attempt !== activeAttempt) return;
+      clearPrivateCache();
+      set({ ...identity, token: result.token, outletId: identity.outlets[0]?.id ?? "", ready: true });
+    } catch (error) {
+      if (attempt !== activeAttempt) return;
+      configureAuth(null);
+      set({ error: messageOf(error) });
+      throw error;
+    } finally { if (attempt === activeAttempt) set({ busy: false }); }
+  },
+  logout: async (reason) => {
+    ++attempt;
+    configureAuth(null);
+    clearPrivateCache();
+    set({ user: null, token: null, outlets: [], outletId: "", busy: false, ready: true, error: reason ?? null });
+    try { await storeToken(null); }
+    catch (error) { set({ error: `Signed out, but secure storage could not be cleared: ${messageOf(error)}` }); }
+  },
+  setOutlet: (id) => {
+    if (!get().outlets.some(outlet => outlet.id === id)) throw new Error("You do not have access to that outlet.");
+    set({ outletId: id });
+  },
+}));
