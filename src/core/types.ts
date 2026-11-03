@@ -6,13 +6,14 @@ export interface User {
   role: Role;
   phone?: string | null;
   email?: string | null;
+  designation?: string | null;
   staffType?: StaffType | null;
   outletIds: string[];
   permissionGrants: string[];
   permissionRevokes: string[];
   managerCanAssign?: boolean;
 }
-export interface Outlet { id: string; name: string; code: string; brand?: string | null }
+export interface Outlet { id: string; name: string; code: string; brand?: string | null; city?: string | null }
 export interface ApiRecord { [key: string]: unknown }
 export interface DocumentLine {
   id?: string;

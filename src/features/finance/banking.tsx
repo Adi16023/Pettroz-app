@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useResource, useWrite } from "../../core/query";
 import { money } from "../../core/format";
-import { Button, ErrorNotice, Field, Label, Screen, Section, Stat, Tabs } from "../../ui";
+import { Button, ErrorNotice, Field, KpiCard, KpiGrid, Label, Screen, Stat, Tabs } from "../../ui";
 import { messageOf } from "../../core/api";
 import { DirectoryScreen } from "./directories";
 import { type Bank, type Draft, type FinanceDoc, DeleteAction, DocCard, DocDetail, Form, ResourceStatus, amountField, dateField,
@@ -69,13 +69,14 @@ function BankBooks({ onAccounts }: { onAccounts: () => void }) {
     <Button title="Manage bank accounts" variant="secondary" onPress={onAccounts} />
     <ResourceStatus queries={[resource, accounts]} />
     {ready([resource, accounts]) ? <>
-      <Section><Stat label="Cash deposits (all dates)" value={money(sum(all, doc => doc.category === "cash_deposit" ? doc.net : 0))} />
-        <Stat label="B2B transfers (all dates)" value={money(sum(all, doc => doc.kind === "transfer" ? doc.net : 0))} />
-        <Stat label="POS pending — gross" value={money(sum(all, doc => doc.kind === "settlement" && doc.category === "pos" && doc.status === "pending" ? doc.amount : 0))} />
-        <Stat label="Wallet pending — gross" value={money(sum(all, doc => doc.kind === "settlement" && doc.category === "wallet" && doc.status === "pending" ? doc.amount : 0))} />
-        <Stat label="Bank movement — deposits + transfers" value={money(sum(all, doc => doc.category === "cash_deposit" || doc.kind === "transfer" ? doc.net : 0))} />
-        <Stat label="Settlement difference — gross − net − charges" value={money(sum(all, doc => doc.kind === "settlement" ? doc.amount - doc.net - (doc.charges ?? 0) : 0))} />
-      </Section>
+      <KpiGrid>
+        <KpiCard featured label="Cash deposited" value={money(sum(all, doc => doc.category === "cash_deposit" ? doc.net : 0))} />
+        <KpiCard label="B2B transfers" value={money(sum(all, doc => doc.kind === "transfer" ? doc.net : 0))} />
+        <KpiCard label="POS pending" value={money(sum(all, doc => doc.kind === "settlement" && doc.category === "pos" && doc.status === "pending" ? doc.amount : 0))} />
+        <KpiCard label="Wallet pending" value={money(sum(all, doc => doc.kind === "settlement" && doc.category === "wallet" && doc.status === "pending" ? doc.amount : 0))} />
+        <KpiCard label="Bank movement" hint="Deposits + transfers" value={money(sum(all, doc => doc.category === "cash_deposit" || doc.kind === "transfer" ? doc.net : 0))} />
+        <KpiCard label="Difference" hint="Gross − net − charges" value={money(sum(all, doc => doc.kind === "settlement" ? doc.amount - doc.net - (doc.charges ?? 0) : 0))} />
+      </KpiGrid>
       <Tabs value={filter} options={options(["all", "deposit", "transfer", "pos", "wallet"])} onChange={setFilter} />
       <Field label="Search" value={search} onChangeText={setSearch} />
       {!rows.length ? <Label muted>No matching banking entries.</Label> : rows.map(doc => <DocCard key={doc.id} doc={doc} onPress={() => setSelected(doc)} />)}

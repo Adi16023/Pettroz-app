@@ -7,7 +7,7 @@ import { useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { money, quantity, today, validDate, required, numberInput, dateLabel } from "../../core/format";
 import type { Product, Document, Party, Shift } from "../../core/types";
-import { Screen, Section, Row, Label, Field, Picker, Button, ErrorNotice, Empty, RecordCard, Stat, Badge } from "../../ui";
+import { Screen, Section, Row, Label, Field, KpiCard, KpiGrid, Picker, Button, ErrorNotice, Empty, RecordCard, Stat, Badge } from "../../ui";
 import { FormActions, Numeric, QueryState, managers, permitted, useClock, useFeedback, useFormBack } from "./common";
 import { modeOptions, useModes, type ShiftDetail } from "./shifts";
 import { publicBillLink } from "./public-bill";
@@ -161,7 +161,10 @@ export function SalesScreen() {
       <Button title="Apply dates" variant="secondary" onPress={() => { try { validDate(from); validDate(to); if (from > to) throw new Error("From date must not follow to date."); setRange({ from, to }); feedback.setError(null); } catch (error) { feedback.fail(error); } }} />
       <Picker label="Tender filter" value={filter} options={[{ value: "all", label: "All" }, ...modeOptions]} onChange={setFilter} /></Section>
     <ErrorNotice message={feedback.error} />{feedback.notice && <Label>{feedback.notice}</Label>}<QueryState query={query} />
-    <Row><Stat label="Posted value" value={money(posted.reduce((sum, d) => sum + d.net, 0))} /><Stat label="Sales" value={String(posted.length)} /></Row>
+    <KpiGrid>
+      <KpiCard featured label="Posted value" value={money(posted.reduce((sum, d) => sum + d.net, 0))} />
+      <KpiCard label="Sales" value={String(posted.length)} icon="trending-up-outline" wash="fuel" />
+    </KpiGrid>
     {rows.map(d => <RecordCard key={d.id} title={`${d.docNo || d.partyName || "Walk-in sale"} · ${money(d.net)}`} subtitle={`${dateLabel(d.docDate)} · ${d.mode || "No mode"} · ${d.lines.map(l => l.productName).filter(Boolean).join(", ")}`} badge={d.status} onPress={() => setSelected(d)} />)}
     {!query.isLoading && !rows.length && <Empty text="No saved sales for these filters." />}
   </Screen>;

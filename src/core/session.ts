@@ -8,10 +8,11 @@ import { clearPrivateCache } from "./cache";
 
 interface Session {
   user: User | null; token: string | null; outlets: Outlet[]; outletId: string;
-  ready: boolean; busy: boolean; error: string | null;
+  ready: boolean; busy: boolean; error: string | null; landingSplash: boolean;
   restore: () => Promise<void>;
   login: (phone: string, password: string) => Promise<void>;
   logout: (reason?: string) => Promise<void>;
+  finishLandingSplash: () => void;
   setOutlet: (id: string) => void;
 }
 let attempt = 0;
@@ -19,13 +20,16 @@ const userSchema = z.object({
   id: z.string().min(1), name: z.string(),
   role: z.enum(["super_admin", "owner", "manager", "staff", "credit_customer", "auditor", "accounts_auditor", "attendance"]),
   phone: z.string().nullable().optional(), email: z.string().nullable().optional(),
+  designation: z.string().nullable().optional(),
   staffType: z.enum(["cashier", "pump_boy", "supervisor", "air_boy", "dsm", "custom"]).nullable().optional(),
   outletIds: z.array(z.string()).default([]),
   permissionGrants: z.array(z.string()).default([]),
   permissionRevokes: z.array(z.string()).default([]),
   managerCanAssign: z.boolean().optional(),
 });
-const outletsSchema = z.array(z.object({ id: z.string(), name: z.string(), code: z.string(), brand: z.string().nullable().optional() }));
+const outletsSchema = z.array(z.object({
+  id: z.string(), name: z.string(), code: z.string(), brand: z.string().nullable().optional(), city: z.string().nullable().optional(),
+}));
 async function loadIdentity(token: string, suppliedUser?: User) {
   if (sessionExpiresAt(token) <= Date.now()) throw new Error("Your session has expired. Please sign in again.");
   configureAuth(token, () => { void useSession.getState().logout("Your session has expired. Please sign in again."); });
@@ -35,7 +39,7 @@ async function loadIdentity(token: string, suppliedUser?: User) {
   return { user, outlets };
 }
 export const useSession = create<Session>((set, get) => ({
-  user: null, token: null, outlets: [], outletId: "", ready: false, busy: false, error: null,
+  user: null, token: null, outlets: [], outletId: "", ready: false, busy: false, error: null, landingSplash: false,
   restore: async () => {
     const activeAttempt = ++attempt;
     set({ ready: false, error: null });
@@ -65,7 +69,7 @@ export const useSession = create<Session>((set, get) => ({
       await storeToken(result.token);
       if (attempt !== activeAttempt) return;
       clearPrivateCache();
-      set({ ...identity, token: result.token, outletId: identity.outlets[0]?.id ?? "", ready: true });
+      set({ ...identity, token: result.token, outletId: identity.outlets[0]?.id ?? "", ready: true, landingSplash: true });
     } catch (error) {
       if (attempt !== activeAttempt) return;
       configureAuth(null);
@@ -77,10 +81,11 @@ export const useSession = create<Session>((set, get) => ({
     ++attempt;
     configureAuth(null);
     clearPrivateCache();
-    set({ user: null, token: null, outlets: [], outletId: "", busy: false, ready: true, error: reason ?? null });
+    set({ user: null, token: null, outlets: [], outletId: "", busy: false, ready: true, error: reason ?? null, landingSplash: false });
     try { await storeToken(null); }
     catch (error) { set({ error: `Signed out, but secure storage could not be cleared: ${messageOf(error)}` }); }
   },
+  finishLandingSplash: () => set({ landingSplash: false }),
   setOutlet: (id) => {
     if (!get().outlets.some(outlet => outlet.id === id)) throw new Error("You do not have access to that outlet.");
     set({ outletId: id });

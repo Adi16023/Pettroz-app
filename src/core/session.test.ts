@@ -25,6 +25,7 @@ describe("secure session lifecycle", () => {
     expect(useSession.getState().user?.id).toBe("owner");
     expect(useSession.getState().outletId).toBe("one");
     expect(useSession.getState().ready).toBe(true);
+    expect(useSession.getState().landingSplash).toBe(false);
   });
   it("does not accept an invalid role returned by the API", async () => {
     vi.mocked(readToken).mockResolvedValue(token());
@@ -36,6 +37,7 @@ describe("secure session lifecycle", () => {
   it("only switches to an authorized outlet", async () => {
     vi.mocked(api).mockImplementation(async path => path === "/api/login" ? { token: token(), user } : outlets);
     await useSession.getState().login("123", "test");
+    expect(useSession.getState().landingSplash).toBe(true);
     useSession.getState().setOutlet("two");
     expect(useSession.getState().outletId).toBe("two");
     expect(() => useSession.getState().setOutlet("other")).toThrow("access");

@@ -1,32 +1,48 @@
-import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "../ui/typography";
 import { router } from "expo-router";
-import { Icon as Ionicons } from "../ui/icon";
+import { Icon } from "../ui/icon";
 import { modulesFor, type Area } from "../core/navigation";
 import { useSession } from "../core/session";
-import { Empty, Field, Screen, colors } from "../ui";
+import { surface } from "../ui/theme";
+import { Empty, Screen, colors } from "../ui";
 
 const headings = { overview: "Overview", operations: "Operations", money: "Money & accounts", more: "Tools" };
 export function Directory({ area }: { area: Area }) {
   const user = useSession(s => s.user);
-  const [search, setSearch] = useState("");
   if (!user) return null;
   const allowed = modulesFor(user);
-  const items = allowed.filter(item => (allowed.length <= 3 || item.area === area) && `${item.label} ${item.description}`.toLowerCase().includes(search.toLowerCase()));
+  const items = allowed.filter(item => allowed.length <= 3 || item.area === area);
   return <Screen title={headings[area]}>
-    <Field label="Find a tool" placeholder="Search your tools" value={search} onChangeText={setSearch} autoCapitalize="none" />
     <View style={s.grid}>{items.map(module => <Pressable key={module.id} accessibilityRole="button" onPress={() => router.push({ pathname: "/module/[module]", params: { module: module.id } })} style={({ pressed }) => [s.tile, pressed && { opacity: 0.7 }]}>
-      <View style={s.icon}><Ionicons name={module.icon} size={24} color={colors.primary} /></View>
+      <View style={s.icon}><Icon name={module.icon} size={24} color={colors.primary} /></View>
       <Text style={s.label}>{module.label}</Text><Text style={s.description}>{module.description}</Text>
-      <Ionicons name="arrow-forward" size={17} color={colors.muted} style={{ marginTop: 5 }} />
+      <Icon name="arrow-forward" size={17} color={colors.muted} style={{ marginTop: 5 }} />
     </Pressable>)}</View>
-    {!items.length ? <Empty text="No matching tools." /> : null}
+    {!items.length ? <Empty text="No tools available." /> : null}
+  </Screen>;
+}
+export function MoreDirectory() {
+  const user = useSession(s => s.user);
+  if (!user) return null;
+  const items = modulesFor(user).filter(item => item.area === "more" && !["staff", "contacts", "attendance"].includes(item.id));
+  return <Screen title="More">
+    {items.length ? <View style={s.list}>{items.map(module => <Pressable key={module.id} accessibilityRole="button"
+      onPress={() => router.push({ pathname: "/module/[module]", params: { module: module.id } })}
+      style={({ pressed }) => [s.listItem, pressed && { opacity: 0.7 }]}>
+      <View style={s.listIcon}><Icon name={module.icon} size={21} color={colors.primary} /></View>
+      <Text style={s.listLabel}>{module.label}</Text>
+      <Icon name="chevron-forward" size={18} color={colors.muted} />
+    </Pressable>)}</View> : <Empty text="No books tools available." />}
   </Screen>;
 }
 const s = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  tile: { flexBasis: "46%", flexGrow: 1, minWidth: 130, maxWidth: 280, padding: 16, backgroundColor: colors.surface, borderRadius: 8, borderWidth: 1, borderColor: colors.border, gap: 9 },
-  icon: { width: 40, height: 40, backgroundColor: colors.subtle, borderRadius: 6, alignItems: "center", justifyContent: "center", marginBottom: 4 },
+  tile: { ...surface, flexBasis: "46%", flexGrow: 1, minWidth: 130, maxWidth: 280, padding: 16, gap: 9 },
+  icon: { width: 40, height: 40, backgroundColor: colors.subtle, borderRadius: 10, alignItems: "center", justifyContent: "center", marginBottom: 4 },
   label: { fontSize: 16, fontWeight: "600", color: colors.ink }, description: { fontSize: 14, lineHeight: 21, color: colors.muted },
+  list: { gap: 2 },
+  listItem: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderColor: colors.border },
+  listIcon: { width: 40, height: 40, backgroundColor: colors.primaryLight, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  listLabel: { flex: 1, fontSize: 15, fontWeight: "500", color: colors.ink },
 });

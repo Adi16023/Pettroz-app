@@ -3,7 +3,7 @@ import { useResource, useWrite } from "../../core/query";
 import type { Equipment, Product } from "../../core/types";
 import { money, numberInput, required, validDate } from "../../core/format";
 import { messageOf } from "../../core/api";
-import { Button, ErrorNotice, Field, Label, Screen, Section, Stat, Tabs } from "../../ui";
+import { Button, ErrorNotice, Field, KpiCard, KpiGrid, Label, Screen, Stat, Tabs } from "../../ui";
 import { type Bank, type Draft, type FinanceDoc, type Vendor, DeleteAction, DocCard, DocDetail, Form, ResourceStatus, amountField,
   dateField, modeField, newDocument, noteField, options, ready, round2, sum, useDocs, useFinance } from "./shared";
 import { postPurchaseBatch, purchaseDraftLines, purchasePayload, unpackPurchaseNote } from "./purchase-model";
@@ -131,7 +131,12 @@ export function PurchasesScreen() {
     onRefresh={() => queries.forEach(query => { void query.refetch(); })}
     action={dealer && ready(queries) ? <Button title={tab === "payments" ? "Record" : "Create"} onPress={() => tab === "payments" ? payment() : edit()} /> : undefined}>
     <ResourceStatus queries={queries} />
-    {ready(queries) ? <><Section><Stat label="Purchase receipts (all dates)" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" ? doc.net : 0))} /></Section>
+    {ready(queries) ? <><KpiGrid>
+      <KpiCard featured label="Total purchases" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" ? doc.net : 0))} />
+      <KpiCard label="Fuel purchases" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" && doc.category !== "lube" ? doc.net : 0))} />
+      <KpiCard label="Lube / product" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" && doc.category === "lube" ? doc.net : 0))} />
+      <KpiCard label="Unpaid bills" value={String((resource.data ?? []).filter(doc => doc.kind === "purchase" && doc.status !== "paid").length)} />
+    </KpiGrid>
       <Tabs value={tab} options={options(["all", "fuel", "shop", "orders", "payments"])} onChange={setTab} />
       <Field label="Search invoices / vendors / products" value={search} onChangeText={setSearch} />
       {!rows.length ? <Label muted>No matching purchases.</Label> : rows.map(doc => <DocCard key={doc.id} doc={doc} onPress={() => setSelected(doc)} />)}

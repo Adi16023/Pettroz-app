@@ -13,7 +13,7 @@ export default function AppLayout() {
   return <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: "#FFFFFF" }}>
     <WorkspaceHeader />
     <View key={`${user.id}:${outletId}`} style={{ flex: 1, backgroundColor: colors.background }}>
-      <Stack screenOptions={{ contentStyle: { backgroundColor: colors.background }, headerShadowVisible: false, headerTintColor: colors.ink, headerStyle: { backgroundColor: colors.background }, headerTitleStyle: { fontFamily: fonts.semibold, fontWeight: "normal", fontSize: 18 }, headerBackButtonDisplayMode: "minimal" }}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, headerShadowVisible: false, headerTintColor: colors.ink, headerStyle: { backgroundColor: colors.background }, headerTitleStyle: { fontFamily: fonts.semibold, fontWeight: "normal", fontSize: 18 }, headerBackButtonDisplayMode: "minimal" }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="module/[module]" options={{ title: "Workspace" }} />
       </Stack>

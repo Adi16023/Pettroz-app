@@ -4,19 +4,22 @@ import {
   RefreshControl, ScrollView, StyleSheet, View,
   type TextInputProps, type StyleProp, type ViewStyle,
 } from "react-native";
-import { Icon as Ionicons } from "./icon";
+import { Icon } from "./icon";
+import { Stamp, type StampTone } from "./charts";
 import { Text, TextInput } from "./typography";
-import { colors } from "./theme";
+import { colors, surface } from "./theme";
 export { colors } from "./theme";
+export { ChartCard, HorizontalBars, KpiCard, KpiGrid, MoneyBars, Stamp, TankGauges, productColor } from "./charts";
+export type { BarItem, KpiWash, StampTone } from "./charts";
 
-export function Screen({ title, subtitle, action, children, refreshing, onRefresh }: {
+export function Screen({ title, subtitle, action, children, refreshing, onRefresh, showHeading = true }: {
   title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode;
-  refreshing?: boolean; onRefresh?: () => void;
+  refreshing?: boolean; onRefresh?: () => void; showHeading?: boolean;
 }) {
   return <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.screen}
       refreshControl={onRefresh ? <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} tintColor={colors.primary} /> : undefined}>
-      <View style={s.heading}><View style={s.flex}><Text accessibilityRole="header" style={s.title}>{title}</Text>{subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}</View>{action}</View>
+      {showHeading ? <View style={s.heading}><View style={s.flex}><Text accessibilityRole="header" style={s.title}>{title}</Text>{subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}</View>{action}</View> : null}
       {children}
     </ScrollView>
   </KeyboardAvoidingView>;
@@ -36,7 +39,7 @@ export function Button({ title, onPress, busy, disabled, variant = "primary" }: 
   </Pressable>;
 }
 export function Field({ label, icon, trailing, onFocus, onBlur, ...props }: TextInputProps & {
-  label: string; icon?: React.ComponentProps<typeof Ionicons>["name"]; trailing?: React.ReactNode;
+  label: string; icon?: React.ComponentProps<typeof Icon>["name"]; trailing?: React.ReactNode;
 }) {
   const [focused, setFocused] = useState(false);
   return <View style={s.field}><Text style={s.fieldLabel}>{label}</Text><View><TextInput
@@ -44,7 +47,7 @@ export function Field({ label, icon, trailing, onFocus, onBlur, ...props }: Text
     onFocus={event => { setFocused(true); onFocus?.(event); }}
     onBlur={event => { setFocused(false); onBlur?.(event); }}
     style={[s.input, icon && { paddingLeft: 40 }, !!trailing && { paddingRight: 48 }, props.multiline && { minHeight: 90, textAlignVertical: "top" }, props.editable === false && { backgroundColor: colors.background, color: colors.muted }, focused && { borderColor: colors.primary }, props.style]} />
-    {icon ? <View pointerEvents="none" style={s.fieldIcon}><Ionicons name={icon} size={16} color={colors.muted} /></View> : null}
+    {icon ? <View pointerEvents="none" style={s.fieldIcon}><Icon name={icon} size={16} color={colors.muted} /></View> : null}
     {trailing ? <View style={s.fieldTrailing}>{trailing}</View> : null}
   </View></View>;
 }
@@ -55,7 +58,7 @@ export function Picker({ label, value, options, onChange, disabled, compact }: {
   const [search, setSearch] = useState("");
   return <View style={s.field}>{!compact ? <Text style={s.fieldLabel}>{label}</Text> : null}
     <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={() => setOpen(true)} style={[s.input, s.picker, compact && { minHeight: 44, paddingVertical: 8, paddingHorizontal: 10 }, disabled && s.disabled]}>
-      <Text style={[s.body, s.flex]}>{options.find(item => item.value === value)?.label ?? "Select..."}</Text><Ionicons name="chevron-down" size={16} color={colors.muted} />
+      <Text style={[s.body, s.flex]}>{options.find(item => item.value === value)?.label ?? "Select..."}</Text><Icon name="chevron-down" size={16} color={colors.muted} />
     </Pressable>
     <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
       <View style={s.modal}><Pressable style={s.scrim} accessibilityLabel="Close options" onPress={() => setOpen(false)} /><View style={s.sheet}>
@@ -64,16 +67,16 @@ export function Picker({ label, value, options, onChange, disabled, compact }: {
         <ScrollView keyboardShouldPersistTaps="handled">{options.filter(item => item.label.toLowerCase().includes(search.toLowerCase())).map(item =>
           <Pressable key={item.value} accessibilityRole="button" onPress={() => { onChange(item.value); setSearch(""); setOpen(false); }} style={s.option}>
             <Text style={[s.body, s.flex, item.value === value && { color: colors.primary, fontWeight: "700" }]}>{item.label}</Text>
-            {item.value === value ? <Ionicons name="checkmark-circle" size={20} color={colors.primary} /> : null}
+            {item.value === value ? <Icon name="checkmark-circle" size={20} color={colors.primary} /> : null}
           </Pressable>)}</ScrollView>
       </View></View>
     </Modal>
   </View>;
 }
-export function RecordCard({ title, subtitle, badge, onPress, children }: {
-  title: string; subtitle?: string; badge?: string; onPress?: () => void; children?: React.ReactNode;
+export function RecordCard({ title, subtitle, badge, badgeTone, onPress, children }: {
+  title: string; subtitle?: string; badge?: string; badgeTone?: StampTone; onPress?: () => void; children?: React.ReactNode;
 }) {
-  const content = <><Row><View style={s.flex}><Text style={s.cardTitle}>{title}</Text>{subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}</View>{badge ? <Badge label={badge} /> : null}{onPress ? <Ionicons name="chevron-forward" size={18} color={colors.muted} /> : null}</Row>{children}</>;
+  const content = <><Row><View style={s.flex}><Text style={s.cardTitle}>{title}</Text>{subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}</View>{badge ? badgeTone ? <Stamp label={badge} tone={badgeTone} /> : <Badge label={badge} /> : null}{onPress ? <Icon name="chevron-forward" size={18} color={colors.muted} /> : null}</Row>{children}</>;
   return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [s.section, pressed && s.pressed]}>{content}</Pressable> : <View style={s.section}>{content}</View>;
 }
 export function Badge({ label }: { label: string }) { return <View style={s.badge}><Text style={s.badgeText}>{label.replace(/_/g, " ")}</Text></View>; }
@@ -85,9 +88,9 @@ export function ErrorNotice({ message, retry }: { message: string | null | undef
   return <View accessibilityRole="alert" style={s.error}><Text style={s.errorText}>{message}</Text>{retry ? <Button title="Try again" onPress={retry} variant="secondary" /> : null}</View>;
 }
 export function Empty({ text = "No records yet." }: { text?: string }) {
-  return <View style={s.empty}><Ionicons name="file-tray-outline" size={32} color={colors.muted} /><Text style={s.subtitle}>{text}</Text></View>;
+  return <View style={s.empty}><Icon name="file-tray-outline" size={32} color={colors.muted} /><Text style={s.subtitle}>{text}</Text></View>;
 }
-export function Loading() { return <View style={s.empty}><ActivityIndicator size="large" color={colors.primary} /><Text style={s.subtitle}>Loading your workspace...</Text></View>; }
+export function Loading() { return <View accessibilityLabel="Loading" style={s.empty}><ActivityIndicator size="large" color={colors.primary} /></View>; }
 export function Tabs({ value, options, onChange }: { value: string; options: { label: string; value: string }[]; onChange: (value: string) => void }) {
   return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>{options.map(option =>
     <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected: option.value === value }} onPress={() => onChange(option.value)} style={[s.tab, value === option.value && s.tabActive]}>
@@ -110,7 +113,7 @@ const s = StyleSheet.create({
   title: { fontSize: 26, fontWeight: "600", color: colors.ink, letterSpacing: -0.5 },
   subtitle: { fontSize: 14, lineHeight: 21, color: colors.muted },
   body: { fontSize: 16, lineHeight: 24, color: colors.ink },
-  section: { backgroundColor: colors.surface, borderRadius: 8, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 12 },
+  section: { ...surface, padding: 16, gap: 12 },
   sectionTitle: { fontSize: 18, fontWeight: "600", color: colors.ink },
   row: { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" },
   button: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: colors.primary, borderRadius: 6, flexDirection: "row", gap: 8, justifyContent: "center", alignItems: "center" },

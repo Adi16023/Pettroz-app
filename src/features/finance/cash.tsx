@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useResource, useWrite } from "../../core/query";
 import type { Shift } from "../../core/types";
 import { money, numberInput, today, validDate } from "../../core/format";
-import { Button, Detail, ErrorNotice, Field, Label, Row, Screen, Section, Stat } from "../../ui";
+import { Button, Detail, ErrorNotice, Field, KpiCard, KpiGrid, Label, Row, Screen, Section, Stat } from "../../ui";
 import { type Capital, type Draft, type FinanceDoc, DeleteAction, DocCard, Form, ResourceStatus, amountField, dateField, newDocument, noteField, ready, useDocs, useFinance } from "./shared";
 import { countTotal, drawerSummary, parseCounts } from "./cash-model";
 
@@ -60,14 +60,17 @@ export function CashScreen() {
         } catch (failure) { setError((failure as Error).message); }
       }} /></Section>
     <ResourceStatus queries={queries} />
-    {summary ? <><Section title="System cash">
-      <Stat label="Opening balance" value={money(summary.cashOpening)} /><Stat label="Cash sales collected" value={money(summary.cashSales)} />
-      <Stat label="Bank deposits" value={money(summary.deposited)} /><Stat label="Owner cash withdrawals" value={money(summary.withdrawn)} />
-      <Stat label="Expected drawer" value={money(summary.systemCash)} />
-      <Label muted>Opening + booked cash sales − deposits − cash withdrawals. Shift totals count once, not again per sale. Expenses and credit collections are not independently subtracted/added in this web drawer calculation.</Label>
-      {summary.latestCount ? <><Stat label="Counted on end date" value={money(summary.latestCount.net)} />
-        <Stat label="Counted − system" value={money(summary.latestCount.net - summary.systemCash)} tone={summary.latestCount.net === summary.systemCash ? "default" : "warning"} /></> : <Label muted>No drawer count saved for the end date.</Label>}
-    </Section>
+    {summary ? <><KpiGrid>
+      <KpiCard label="Opening cash" value={money(summary.cashOpening)} icon="wallet-outline" wash="net" />
+      <KpiCard featured label="Cash collected" value={money(summary.cashSales)} icon="cash-outline" />
+      <KpiCard label="Bank deposit" value={money(summary.deposited)} icon="business-outline" wash="upi" />
+      <KpiCard label="Owner cash withdrawals" value={money(summary.withdrawn)} icon="arrow-up-outline" wash="expense" />
+      <KpiCard label="Expected Drawer Total" value={money(summary.systemCash)} hint="Opening + collected − deposits − withdrawals" icon="wallet-outline" wash="net" />
+      {summary.latestCount ? <KpiCard label="Drawer Total" value={money(summary.latestCount.net)} icon="wallet-outline" wash="clear"
+        trend={{ tone: summary.latestCount.net === summary.systemCash ? "ok" : "warn", label: summary.latestCount.net === summary.systemCash ? "Matched" : `Counted − system ${money(summary.latestCount.net - summary.systemCash)}` }} />
+        : <KpiCard label="Drawer Total" value="Not counted" hint="Update denominations to record physical cash" icon="wallet-outline" wash="clear" />}
+    </KpiGrid>
+      <Section><Label muted>Opening + booked cash sales − deposits − cash withdrawals. Shift totals count once, not again per sale. Expenses and credit collections are not independently subtracted/added in this web drawer calculation.</Label></Section>
       {dealer ? <Row><Button title="Opening balance" onPress={() => showForm("opening")} /><Button title="Count cash" variant="secondary" onPress={() => showForm("count")} /></Row> : null}
       {openings.map((doc: FinanceDoc) => <React.Fragment key={doc.id}><DocCard doc={doc} />
         {doc.category === "drawer_cash_count" ? <Section><Detail data={parseCounts(doc.note)} /></Section> : dealer ? <DeleteAction busy={write.busy} onDelete={async reason => {

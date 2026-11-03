@@ -68,7 +68,8 @@ function ShiftCard({ shift, onPress }: { shift: Shift; onPress: () => void }) {
     const cashier = Array.isArray(shift.entry.cashierIds) && shift.entry.cashierIds.includes(user.id);
     if ((!assigned && !cashier) || shift.approvedBy) return null;
   }
-  return <RecordCard title={shift.label} subtitle={`${dateLabel(shift.startsAt)} · ${new Date(shift.startsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} – ${new Date(shift.endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`} badge={shift.status} onPress={onPress}>
+  const badgeTone = shift.status === "open" ? "ok" : shift.status === "upcoming" ? "warn" : "bad";
+  return <RecordCard title={shift.label} subtitle={`${dateLabel(shift.startsAt)} · ${new Date(shift.startsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} – ${new Date(shift.endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`} badge={shift.status} badgeTone={badgeTone} onPress={onPress}>
     <Label>Expected cash {money(shift.expectedCash)} · Declared {shift.declaredCash == null ? "—" : money(shift.declaredCash)}</Label>
   </RecordCard>;
 }

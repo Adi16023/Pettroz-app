@@ -3,7 +3,7 @@ import { useResource, useWrite } from "../../core/query";
 import type { Party } from "../../core/types";
 import { money, numberInput, required, validDate } from "../../core/format";
 import { messageOf } from "../../core/api";
-import { Button, ErrorNotice, Field, Label, Row, Screen, Section, Stat, Tabs } from "../../ui";
+import { Button, ErrorNotice, Field, KpiCard, KpiGrid, Label, Row, Screen, Section, Tabs } from "../../ui";
 import { type Draft, type FinanceDoc, DeleteAction, DocCard, DocDetail, Form, ResourceStatus, amountField, dateField, modeField,
   newDocument, noteField, options, ready, sum, useDocs, useFinance, yesNo } from "./shared";
 
@@ -86,13 +86,16 @@ export function ExpensesScreen() {
   </DocDetail>;
   const rows = (resource.data ?? []).filter(doc => doc.kind === (tab === "expenses" ? "expense" : "expense_schedule")
     && (filter === "all" || doc.status === filter) && `${doc.note} ${doc.category} ${doc.partyName}`.toLowerCase().includes(search.toLowerCase()));
+  const pendingAmount = sum(resource.data ?? [], doc => doc.kind === "expense" && doc.status === "pending" ? doc.net : 0);
   return <Screen title="Expenses" refreshing={resource.isFetching} onRefresh={() => { void resource.refetch(); }}
     action={can("expenses") && (dealer || tab === "expenses") && ready([resource, people]) ? <Button title="Add" onPress={() => edit(undefined, tab === "recurring")} /> : undefined}>
     <Tabs value={tab} options={options(["expenses", "recurring"])} onChange={setTab} />
     <ResourceStatus queries={[resource, people]} />
     {ready([resource, people]) ? <>
-      <Section><Stat label="Approved / paid expenses (all dates)" value={money(sum(resource.data ?? [], doc => doc.kind === "expense" && ["approved", "paid"].includes(doc.status) ? doc.net : 0))} />
-        <Stat label="Pending expenses" value={money(sum(resource.data ?? [], doc => doc.kind === "expense" && doc.status === "pending" ? doc.net : 0))} /></Section>
+      <KpiGrid>
+        <KpiCard featured label="Approved / paid expenses" value={money(sum(resource.data ?? [], doc => doc.kind === "expense" && ["approved", "paid"].includes(doc.status) ? doc.net : 0))} />
+        <KpiCard label="Pending approval" value={money(pendingAmount)} trend={{ tone: pendingAmount ? "warn" : "ok", label: pendingAmount ? "Queue" : "Clear" }} />
+      </KpiGrid>
       <Tabs value={filter} options={options(["all", "pending", "approved", "paid", "rejected", "open", "cancelled"])} onChange={setFilter} />
       <Field label="Search" value={search} onChangeText={setSearch} />
       {!rows.length ? <Label muted>No matching expenses.</Label> : rows.map(doc => <DocCard key={doc.id} doc={doc} onPress={() => setSelected(doc)} />)}

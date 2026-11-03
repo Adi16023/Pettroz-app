@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { numberInput, required, validDate } from "./format";
+import { compactMoney, numberInput, required, validDate } from "./format";
+describe("compact money", () => {
+  it("abbreviates rupee amounts using Indian units", () => {
+    expect(compactMoney(0)).toBe("₹0.00");
+    expect(compactMoney(2500)).toBe("₹2.5k");
+    expect(compactMoney(350000)).toBe("₹3.5 L");
+    expect(compactMoney(25000000)).toBe("₹2.5 Cr");
+    expect(compactMoney(-350000)).toBe("-₹3.5 L");
+  });
+});
 describe("form input validation", () => {
   it("accepts finite nonnegative quantities and rejects invalid amounts", () => {
     expect(numberInput("0", "Quantity")).toBe(0);

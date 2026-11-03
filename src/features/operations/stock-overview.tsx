@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { useOperationsBooks } from "./daily-overview";
 import { dateSpan, stockPeriod } from "./stock-trend";
 import { today, validDate, quantity, money, dateLabel } from "../../core/format";
-import { Section, Field, Picker, Button, ErrorNotice, Label, Stat, RecordCard, Empty, Row, colors } from "../../ui";
+import { Section, Field, KpiCard, KpiGrid, Picker, Button, ErrorNotice, Label, Stat, RecordCard, Empty, colors } from "../../ui";
 import { QueryState, useFeedback } from "./common";
 
 export function StockOverview() {
@@ -41,7 +41,10 @@ export function StockOverview() {
     </Section>
     <QueryState query={books} /><ErrorNotice message={feedback.error} />
     {books.data && <>
-      <Row><Stat label="Sold" value={`${quantity(rows.reduce((sum, p) => sum + p.sold, 0))} L`} /><Stat label="Received" value={`${quantity(rows.reduce((sum, p) => sum + p.receipts, 0))} L`} /></Row>
+      <KpiGrid>
+        <KpiCard label="Sold in range" value={`${quantity(rows.reduce((sum, p) => sum + p.sold, 0))} L`} icon="cart-outline" wash="fuel" />
+        <KpiCard label="Restocked in range" value={`${quantity(rows.reduce((sum, p) => sum + p.receipts, 0))} L`} icon="checkmark-done-outline" wash="cash" />
+      </KpiGrid>
       {rows.map(p => <Section key={p.tankId} title={`${p.label} · ${p.product}`}>
         <Label>{p.status.toUpperCase()}</Label>{p.warning && <Label muted>{p.warning}</Label>}
         <Label>Opening {quantity(p.opening)} L · Receipts {quantity(p.receipts)} L · Sold {quantity(p.sold)} L</Label>

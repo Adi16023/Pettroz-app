@@ -3,7 +3,7 @@ import { useResource, useWrite } from "../../core/query";
 import type { Product, Shift } from "../../core/types";
 import { dateLabel, money, numberInput, required, validDate } from "../../core/format";
 import { messageOf } from "../../core/api";
-import { Button, Detail, ErrorNotice, Field, Label, RecordCard, Row, Screen, Section, Stat, Tabs } from "../../ui";
+import { Button, Detail, ErrorNotice, Field, KpiCard, KpiGrid, Label, RecordCard, Row, Screen, Section, Stat, Tabs } from "../../ui";
 import { creditBooks, movementSign, ownCreditShifts, type CreditCustomer, type Movement, type TempCustomer } from "./credit-model";
 import { type Customer, type Draft, type FinanceDoc, DeleteAction, DocDetail, Form, ResourceStatus, amountField, dateField, modeField,
   newDocument, noteField, options, ready, round2, sum, useFinance, useLocalBack } from "./shared";
@@ -170,8 +170,11 @@ export function CreditScreen({ ledger = false }: { ledger?: boolean }) {
       tab === "temporary" ? { name: "", phone: "", vehicle: "" } : { name: "", phone: "", altPhone: "", email: "", address: "", designation: "", customerType: "Retail", gstin: "", vehicle: "", creditLimit: "0", creditPeriodDays: "15" })} /> : undefined}>
     <ResourceStatus queries={queries} />
     {ready(queries) ? <>
-      <Section><Stat label="Registered outstanding" value={money(sum(books.accounts, account => account.outstanding ?? 0))} />
-        {!ledger ? <Stat label="Temporary outstanding" value={money(sum(books.temps, account => account.outstanding))} /> : null}</Section>
+      <KpiGrid>
+        <KpiCard featured label="Total customers" value={String(books.accounts.length)} />
+        <KpiCard label="Total outstanding" value={money(sum(books.accounts, account => account.outstanding ?? 0))} />
+        {!ledger ? <KpiCard label="Temporary outstanding" value={money(sum(books.temps, account => account.outstanding))} /> : null}
+      </KpiGrid>
       <Tabs value={tab} options={options(ledger ? ["customers", "movements"] : ["customers", "movements", "temporary"])} onChange={setTab} />
       <Field label="Search customers / notes" value={search} onChangeText={setSearch} />
       {tab === "customers" ? accountRows.map(account => <RecordCard key={account.id} title={account.name} subtitle={account.phone ?? ""}

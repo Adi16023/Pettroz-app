@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useResource, useWrite } from "../../core/query";
 import { dateLabel, money, numberInput, required, validDate } from "../../core/format";
-import { Button, Detail, Empty, Field, Label, RecordCard, Screen, Section, Stat, Tabs } from "../../ui";
+import { Button, Detail, Empty, Field, KpiCard, KpiGrid, Label, RecordCard, Screen, Section, Tabs } from "../../ui";
 import { type Capital, type Draft, Form, ResourceStatus, amountField, dateField, newDocument, noteField, options, ready, sum, useFinance, useLocalBack } from "./shared";
 
 export function CapitalScreen() {
@@ -34,9 +34,11 @@ export function CapitalScreen() {
     <Tabs value={book} options={options(["capital", "transactions"])} onChange={setBook} />
     <ResourceStatus queries={[capital, transactions]} />
     {ready([capital, transactions]) ? <>
-      <Section title="Posted capital"><Stat label="Investments" value={money(sum(capital.data ?? [], row => row.kind === "investment" ? row.amount : 0))} />
-        <Stat label="Withdrawals" value={money(sum(capital.data ?? [], row => row.kind === "withdrawal" ? row.amount : 0))} />
-        <Stat label="Loans" value={money(sum(capital.data ?? [], row => row.kind === "loan" ? row.amount : 0))} /></Section>
+      <KpiGrid>
+        <KpiCard label="Owner investment" value={money(sum(capital.data ?? [], row => row.kind === "investment" ? row.amount : 0))} icon="arrow-down-outline" wash="cash" />
+        <KpiCard label="Owner withdrawals" value={money(sum(capital.data ?? [], row => row.kind === "withdrawal" ? row.amount : 0))} icon="arrow-up-outline" wash="alert" />
+        <KpiCard label="Loans" value={money(sum(capital.data ?? [], row => row.kind === "loan" ? row.amount : 0))} icon="business-outline" wash="upi" />
+      </KpiGrid>
       <Field label="Search" value={search} onChangeText={setSearch} />
       {!rows.length ? <Empty /> : rows.map(row => <RecordCard key={row.id} title={row.party}
         subtitle={`${dateLabel(row.docDate)} · ${row.mode}`} badge={row.kind} onPress={() => setSelected(row)}><Label>{money(row.amount)}</Label></RecordCard>)}

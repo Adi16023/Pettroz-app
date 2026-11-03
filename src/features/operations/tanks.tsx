@@ -5,7 +5,7 @@ import { useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { money, quantity, today, validDate, required, numberInput, dateLabel } from "../../core/format";
 import type { Equipment, Document, Shift } from "../../core/types";
-import { Screen, Section, Label, Field, Picker, Button, ErrorNotice, Empty, RecordCard, Stat, Badge } from "../../ui";
+import { Screen, Section, Label, Field, KpiCard, KpiGrid, Picker, Button, ErrorNotice, Empty, RecordCard, Stat, Badge } from "../../ui";
 import { FormActions, Numeric, QueryState, managers, permitted, useDirtyGuard, useFeedback, useFormBack } from "./common";
 import { interpolateDip } from "./dip-model";
 import { useDailyOverview } from "./daily-overview";
@@ -43,11 +43,17 @@ export function DsrScreen() {
       setDay(date); setNote(null); feedback.setNotice(null); feedback.setError(null);
     } catch (error) { feedback.fail(error); }
   }
-  return <Screen title="Daily sales register" subtitle="Saved sales with web dashboard business-day and credit/tender booking rules."
+  return <Screen title="Daily Sales Report" subtitle="Saved sales with web dashboard business-day and credit/tender booking rules."
     refreshing={query.isRefetching || documents.isRefetching} onRefresh={() => { void query.refetch(); void documents.refetch(); void overview.refetch(); }}>
     <Section><Field label="Business date (YYYY-MM-DD)" value={date} onChangeText={setDate} /><Button title="Load day" variant="secondary" disabled={write.busy} onPress={applyDate} /></Section>
     <QueryState query={query} /><QueryState query={documents} /><QueryState query={{ isLoading: overview.isPending, error: overview.error, refetch: overview.refetch }} /><ErrorNotice message={feedback.error ?? write.error} />{feedback.notice && <Label>{feedback.notice}</Label>}
-    {overview.data && <Section title="Reconciled daily sales"><Stat label="Sales" value={money(overview.data.sales)} /><Stat label="Fuel" value={money(overview.data.fuel)} /><Stat label="Shop" value={money(overview.data.shop)} /><Stat label="Cash collected" value={money(overview.data.cash)} /><Stat label="Credit taken" value={money(overview.data.credit)} /></Section>}
+    {overview.data && <KpiGrid>
+      <KpiCard featured label="Total sales" value={money(overview.data.sales)} />
+      <KpiCard label="Fuel sales" value={money(overview.data.fuel)} icon="water-outline" wash="fuel" />
+      <KpiCard label="Lube/Product Sales" value={money(overview.data.shop)} icon="basket-outline" wash="shop" />
+      <KpiCard label="Cash collected" value={money(overview.data.cash)} icon="wallet-outline" wash="cash" />
+      <KpiCard label="Credit sales" value={money(overview.data.credit)} icon="people-outline" wash="credit" />
+    </KpiGrid>}
     {query.data && <><Section title={`${dateLabel(day)} · ${locked ? "Locked" : "Open"}`}><Label muted>Expense/deposit/purchase totals below come from the server day ledger, separate from reconciled sales.</Label></Section>
       <Section title="Cash outflows">{Object.entries(query.data.cash).map(([label, amount]) => <Stat key={label} label={label} value={money(amount)} />)}</Section>
       <Section title="Day shifts">{query.data.shifts.map(s => <RecordCard key={s.id} title={s.label} badge={s.status} subtitle={`Expected ${money(s.expectedCash)} · Declared ${s.declaredCash == null ? "—" : money(s.declaredCash)}`} />)}{!query.data.shifts.length && <Empty text="No shifts on this date." />}</Section>

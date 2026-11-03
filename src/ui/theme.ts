@@ -6,6 +6,12 @@ export const colors = {
   warning: "#a16207", warningLight: "#fef3c7", success: "#10b981",
 };
 
+/** Desk card surface from the web app: rounded, borderless, with a soft shadow. */
+export const surface = {
+  backgroundColor: colors.surface, borderRadius: 16,
+  shadowColor: "#333333", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.07, shadowRadius: 16, elevation: 2,
+} as const;
+
 export const fonts = {
   regular: "Inter_400Regular",
   medium: "Inter_500Medium",

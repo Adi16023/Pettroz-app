@@ -1,15 +1,20 @@
+import { useState } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "../ui/typography";
 import { router } from "expo-router";
-import { Icon as Ionicons } from "../ui/icon";
-import { scoped } from "../core/api";
-import { dateLabel, money, quantity } from "../core/format";
+import { Icon } from "../ui/icon";
+import { messageOf, scoped } from "../core/api";
+import { compactMoney, dateLabel, money, numberInput, today } from "../core/format";
 import { modulesFor } from "../core/navigation";
-import { useResource } from "../core/query";
+import { useResource, useWrite } from "../core/query";
 import { useSession } from "../core/session";
-import type { Shift } from "../core/types";
-import { useDailyOverview } from "./operations/daily-overview";
-import { Badge, Empty, ErrorNotice, Loading, RecordCard, Row, Screen, Section, Stat, colors } from "../ui";
+import type { Product, Shift } from "../core/types";
+import { dailyOverview } from "./operations/daily-model";
+import { useDailyOverview, useOperationsBooks } from "./operations/daily-overview";
+import {
+  Button, ChartCard, Empty, ErrorNotice, Field, HorizontalBars, KpiCard, KpiGrid, Loading,
+  MoneyBars, RecordCard, Row, Screen, Stat, TankGauges, colors, productColor,
+} from "../ui";
 
 interface Dashboard {
   openShift: Shift | null;
@@ -18,82 +23,118 @@ interface Dashboard {
   byProduct: { product: string; amount: number }[];
   tanks: { id: string; label: string; product: string; liveQty: number | null; capacity: number | null }[];
 }
-interface Notice { id: string; tone: "bad" | "warn" | "info"; text: string; href: string }
 function openModule(module: string) { router.push({ pathname: "/module/[module]", params: { module } }); }
+const quickActionCategories: { id: string; title: string; moduleIds: string[] }[] = [
+  { id: "access", title: "", moduleIds: ["admin-users"] },
+  { id: "fuel", title: "Fuel", moduleIds: ["sales", "billing", "dip", "stock-variation", "lube"] },
+  { id: "people", title: "People", moduleIds: ["staff", "attendance", "contacts", "credit", "ledger"] },
+  { id: "money", title: "Money", moduleIds: ["cash", "vendors", "purchases", "banking", "capital", "expenses"] },
+];
+function weekKeys(): string[] {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
+  const end = new Date(`${today()}T12:00:00+05:30`);
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(end);
+    date.setDate(date.getDate() - (6 - index));
+    return day.format(date);
+  });
+}
 export function DashboardScreen() {
   const { outletId, user } = useSession();
   const daily = useDailyOverview();
   const dashboard = useResource<Dashboard>(outletId ? scoped("/api/dashboard", outletId) : null);
-  const notifications = useResource<Notice[]>(outletId ? scoped("/api/notifications", outletId) : null);
   const branding = useResource<{ bannerImage?: string | null }>(outletId ? scoped("/api/dealer?images=1", outletId) : null);
+  const days = weekKeys();
+  const week = useOperationsBooks(days[0], days[6]);
   const allowed = user ? modulesFor(user) : [];
-  const quickActions = ["billing", "shifts", "dip", "expenses"].flatMap(id => allowed.filter(item => item.id === id));
+  const quickActionGroups = quickActionCategories.map(category => ({
+    ...category,
+    actions: category.moduleIds.flatMap(id => {
+      const module = allowed.find(item => item.id === id);
+      return module ? [module] : [];
+    }),
+  })).filter(group => group.actions.length > 0);
   const data = dashboard.data;
+  const books = week.data;
+  const byWeek = books ? days.map(key => {
+    const stats = dailyOverview(key, books.shifts, books.sales, books.cutoff);
+    return { key, label: new Date(`${key}T12:00:00`).toLocaleDateString("en-IN", { weekday: "short" }), value: stats.sales, display: compactMoney(stats.sales) };
+  }) : null;
   return <Screen title={`Welcome back, ${user?.name.split(" ")[0] ?? "there"}.`}
-    refreshing={dashboard.isRefetching || notifications.isRefetching}
-    onRefresh={() => { void daily.refetch(); void dashboard.refetch(); void notifications.refetch(); void branding.refetch(); }}>
+    refreshing={dashboard.isRefetching}
+    onRefresh={() => { void daily.refetch(); void dashboard.refetch(); void branding.refetch(); void week.refetch(); }}>
     {branding.data?.bannerImage ? <Image source={{ uri: branding.data.bannerImage }} style={s.banner} resizeMode="cover" accessibilityLabel="Outlet banner" /> : null}
-    <View style={s.hero}><View style={s.heroTop}><Text style={s.eyebrow}>TODAY AT YOUR OUTLET</Text><View style={s.live}><View style={s.dot} /><Text style={s.liveText}>Live overview</Text></View></View>
-      {daily.isPending ? <Loading /> : daily.error ? <ErrorNotice message={daily.error.message} retry={() => { void daily.refetch(); }} /> : daily.data ? <>
-        <Text style={s.heroLabel}>Business day · {daily.data.date}</Text>
-        <Text style={s.heroAmount}>{money(daily.data.sales)}</Text><Text style={s.heroCaption}>Total sales across the business day</Text>
-        <View style={s.heroRule} /><View style={s.heroSplit}><View style={{ flex: 1 }}><Text style={s.heroCaption}>Fuel</Text><Text style={s.heroNumber}>{money(daily.data.fuel)}</Text></View><View style={{ flex: 1 }}><Text style={s.heroCaption}>Lube / Products</Text><Text style={s.heroNumber}>{money(daily.data.shop)}</Text></View></View>
-      </> : null}
-    </View>
-    {daily.data ? <Section><Row><Stat label="Cash collected" value={money(daily.data.cash)} /><Stat label="Credit sales" value={money(daily.data.credit)} /></Row></Section> : null}
-    <View style={s.sectionHeading}><Text style={s.sectionTitle}>Quick tools</Text></View>
-    <View style={s.quick}>{quickActions.map(action => <Pressable key={action.id} accessibilityRole="button" onPress={() => openModule(action.id)} style={({ pressed }) => [s.quickItem, pressed && { opacity: 0.6 }]}>
-      <View style={s.quickIcon}><Ionicons name={action.icon} size={25} color={colors.primary} /></View><Text style={s.quickLabel}>{action.label}</Text>
-    </Pressable>)}</View>
+    {daily.isPending ? <Loading /> : daily.error ? <ErrorNotice message={daily.error.message} retry={() => { void daily.refetch(); }} /> : daily.data ? <KpiGrid>
+      <KpiCard label="Total sales" value={money(daily.data.sales)} icon="speedometer-outline" wash="emerald" />
+      <KpiCard label="Fuel sales" value={money(daily.data.fuel)} icon="water-outline" wash="sky" />
+      <KpiCard label="Lube/Product Sales" value={money(daily.data.shop)} icon="basket-outline" wash="violet" />
+      <KpiCard label="Cash collected" value={money(daily.data.cash)} icon="wallet-outline" wash="amber" />
+      <KpiCard label="Credit sales" value={money(daily.data.credit)} icon="people-outline" wash="rose" />
+    </KpiGrid> : null}
+    <View style={s.quickGroups}>{quickActionGroups.map(group => <View key={group.id} style={s.quickGroup}>
+      {group.title ? <Text style={s.quickGroupTitle}>{group.title}</Text> : null}
+      <View style={s.quickGrid}>{group.actions.map(action => <Pressable key={action.id} accessibilityRole="button"
+        onPress={() => openModule(action.id)} style={({ pressed }) => [s.quickItem, pressed && { opacity: 0.6 }]}>
+        <View style={s.quickIcon}><Icon name={action.icon} size={24} color={colors.primary} /></View>
+        <Text numberOfLines={2} style={s.quickLabel}>{action.label}</Text>
+      </Pressable>)}</View>
+    </View>)}</View>
     <ErrorNotice message={branding.error?.message} retry={branding.error ? () => { void branding.refetch(); } : undefined} />
     <ErrorNotice message={dashboard.error?.message} retry={dashboard.error ? () => { void dashboard.refetch(); } : undefined} />
     {data?.openShift ? <RecordCard title={data.openShift.label} subtitle={`${dateLabel(data.openShift.startsAt)} · Open shift`} badge="Open"
       onPress={allowed.some(item => item.id === "shifts") ? () => openModule("shifts") : undefined}>
       <Row><Stat label="Recorded cash sales" value={money(data.totals.cash)} /><Stat label="Recorded credit sales" value={money(data.totals.credit)} /></Row>
     </RecordCard> : null}
-    <Section title="Needs your attention">
-      {notifications.isPending ? <Loading /> : notifications.error ? <ErrorNotice message={notifications.error.message} retry={() => { void notifications.refetch(); }} /> : notifications.data?.length ?
-        notifications.data.slice(0, 6).map(notice => {
-          const module = notice.href.split("?")[0].split("/")[1];
-          return <Pressable key={notice.id} disabled={!allowed.some(item => item.id === module)} onPress={() => openModule(module)} style={s.notice}>
-            <Ionicons name={notice.tone === "bad" ? "alert-circle" : notice.tone === "warn" ? "warning-outline" : "information-circle-outline"} size={22} color={notice.tone === "bad" ? colors.danger : notice.tone === "warn" ? colors.warning : colors.primary} />
-            <Text style={s.noticeText}>{notice.text}</Text><Ionicons name="chevron-forward" size={16} color={colors.muted} />
-          </Pressable>;
-        }) : <Empty text="You're all caught up." />}
-    </Section>
-    <Section title="Tank levels">
-      {!data && dashboard.isPending ? <Loading /> : !data?.tanks.length ? <Empty text="No tanks available." /> : data.tanks.map(tank => {
-        const ratio = tank.capacity && tank.liveQty != null ? Math.max(0, Math.min(1, tank.liveQty / tank.capacity)) : null;
-        return <View key={tank.id} style={s.tank}>
-          <Row><View style={{ flex: 1 }}><Text style={s.tankTitle}>{tank.label}</Text><Text style={s.small}>{tank.product}</Text></View>{ratio != null ? <Badge label={`${Math.round(ratio * 100)}%`} /> : null}</Row>
-          <View style={s.track}><View style={[s.fill, { width: `${(ratio ?? 0) * 100}%`, backgroundColor: ratio != null && ratio < 0.2 ? colors.orange : colors.primary }]} /></View>
-          <Text style={s.small}>{tank.liveQty == null ? "Not measured" : `${quantity(tank.liveQty)} KL`}{tank.capacity ? ` / ${quantity(tank.capacity)} KL` : ""}</Text>
-        </View>;
-      })}
-    </Section>
-    {data?.byProduct.length ? <Section title="Current shift · sales mix">{data.byProduct.map(product => <View key={product.product} style={{ gap: 8 }}><Row><Text style={[s.tankTitle, { flex: 1 }]}>{product.product}</Text><Text style={s.tankTitle}>{money(product.amount)}</Text></Row><View style={s.track}><View style={[s.fill, { width: `${Math.min(100, data.totals.sales ? product.amount / data.totals.sales * 100 : 0)}%` }]} /></View></View>)}</Section> : null}
-    {allowed.some(item => item.id === "dsr") ? <RecordCard title="Looking for the full day?" subtitle="Open the daily sales report for day-wise collections and shifts." onPress={() => openModule("dsr")} /> : null}
+    <FuelRateCard />
+    <ChartCard title="Fuel left in the tanks" hint="The tanker fills as fuel is left">
+      {!data && dashboard.isPending ? <Loading /> : <TankGauges tanks={(data?.tanks ?? []).map(tank => ({
+        id: tank.id, label: tank.label, product: tank.product, live: tank.liveQty, capacity: tank.capacity, unit: "KL",
+      }))} />}
+    </ChartCard>
+    <ChartCard title="What we sold" hint="Petrol, diesel, and the shop">
+      {!data && dashboard.isPending ? <Loading /> : data?.byProduct.length ? <HorizontalBars items={data.byProduct.map(product => ({
+        key: product.product, label: product.product, value: product.amount, display: money(product.amount), color: productColor(product.product),
+      }))} /> : <Empty text="No sales on the current shift." />}
+    </ChartCard>
+    <ChartCard title="Weekly sales" hint="Last 7 days, every shift on each day">
+      {week.isPending ? <Loading /> : week.error ? <ErrorNotice message={week.error.message} retry={() => { void week.refetch(); }} /> : byWeek ? <MoneyBars items={byWeek} /> : null}
+    </ChartCard>
   </Screen>;
 }
+function FuelRateCard() {
+  const { outletId, user } = useSession();
+  const products = useResource<Product[]>(outletId ? scoped("/api/products", outletId) : null);
+  const write = useWrite();
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const canEdit = !!user && ["owner", "manager", "super_admin"].includes(user.role);
+  const fuels = (products.data ?? []).filter(product => product.kind === "fuel" && product.active !== false);
+  const valueOf = (fuel: Product) => draft[fuel.id] ?? (fuel.sellingPrice ? String(fuel.sellingPrice) : "");
+  async function save() {
+    try {
+      const changed = fuels.filter(fuel => valueOf(fuel) !== (fuel.sellingPrice ? String(fuel.sellingPrice) : ""));
+      const rates = changed.map(fuel => ({ fuel, rate: numberInput(valueOf(fuel), `Rate for ${fuel.name}`, false) }));
+      for (const { fuel, rate } of rates) await write.save(`/api/products/${fuel.id}`, { outletId, sellingPrice: rate }, "PATCH");
+      setDraft({}); setError(null);
+    } catch (failure) { setError(messageOf(failure)); }
+  }
+  return <ChartCard title="Fuel rates" hint="These are the rates used on shift entry and bills"
+    aside={canEdit && fuels.length ? <Button title="Save rates" busy={write.busy} onPress={() => { void save(); }} /> : undefined}>
+    {products.isPending ? <Loading /> : products.error ? <ErrorNotice message={products.error.message} retry={() => { void products.refetch(); }} /> : !fuels.length
+      ? <Text style={s.small}>No fuel products on this outlet yet.</Text>
+      : <View style={{ gap: 12 }}>{fuels.map(fuel => <Field key={fuel.id} label={`${fuel.name} · rate per litre`} keyboardType="decimal-pad" placeholder="-"
+          editable={canEdit && !write.busy} value={valueOf(fuel)} onChangeText={value => setDraft(current => ({ ...current, [fuel.id]: value }))} />)}</View>}
+    <ErrorNotice message={error} />
+  </ChartCard>;
+}
 const s = StyleSheet.create({
-  banner: { height: 140, width: "100%", borderRadius: 8 },
-  hero: { backgroundColor: colors.secondary, borderRadius: 16, padding: 20, gap: 10, overflow: "hidden" },
-  heroTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" },
-  eyebrow: { color: colors.secondaryForeground, fontSize: 12, fontWeight: "500", letterSpacing: 0.5 },
-  live: { flexDirection: "row", gap: 6, alignItems: "center", backgroundColor: "#FFFFFF15", paddingVertical: 6, paddingHorizontal: 10, borderRadius: 4 },
-  dot: { width: 5, height: 5, borderRadius: 4, backgroundColor: colors.primary }, liveText: { color: "#FFFFFF", fontSize: 12, fontWeight: "500" },
-  heroLabel: { color: "#FFFFFF", fontWeight: "600", fontSize: 14, marginTop: 12 },
-  heroAmount: { color: "#FFFFFF", fontWeight: "600", fontSize: 36, letterSpacing: -0.5 }, heroCaption: { color: "#d1d1d1", fontSize: 14, lineHeight: 21 },
-  heroRule: { height: 1, backgroundColor: "#FFFFFF22", marginVertical: 8 }, heroSplit: { flexDirection: "row", gap: 12 },
-  heroNumber: { color: "#FFFFFF", fontSize: 20, fontWeight: "600", marginTop: 6 },
+  banner: { height: 140, width: "100%", borderRadius: 16 },
   sectionHeading: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginTop: 8, gap: 10, flexWrap: "wrap" },
   sectionTitle: { fontWeight: "600", fontSize: 18, color: colors.ink }, small: { color: colors.muted, fontSize: 14, lineHeight: 21 },
-  quick: { flexDirection: "row", gap: 10, flexWrap: "wrap" }, quickItem: { flex: 1, minWidth: 65, alignItems: "center", gap: 9, paddingVertical: 10 },
-  quickIcon: { width: 48, height: 48, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 6, justifyContent: "center", alignItems: "center" },
-  quickLabel: { fontSize: 14, fontWeight: "500", color: colors.ink, textAlign: "center" },
-  notice: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border },
-  noticeText: { flex: 1, fontSize: 13, lineHeight: 20, color: colors.ink },
-  tank: { paddingVertical: 10, gap: 10 }, tankTitle: { color: colors.ink, fontWeight: "600", fontSize: 14 },
-  track: { height: 8, borderRadius: 6, backgroundColor: colors.background, overflow: "hidden" },
-  fill: { height: "100%", backgroundColor: colors.primary, borderRadius: 6 },
+  quickGroups: { gap: 16 }, quickGroup: { gap: 8 },
+  quickGroupTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
+  quickGrid: { flexDirection: "row", flexWrap: "wrap" },
+  quickItem: { width: "25%", alignItems: "center", gap: 6, paddingHorizontal: 2, paddingVertical: 6 },
+  quickIcon: { width: 48, height: 48, backgroundColor: colors.primaryLight, borderRadius: 24, justifyContent: "center", alignItems: "center" },
+  quickLabel: { minHeight: 32, fontSize: 12, lineHeight: 16, color: colors.ink, textAlign: "center" },
 });
