@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Equipment, Shift } from "../../core/types";
 import type { Capital, Customer, Draft, FinanceDoc } from "./shared";
 import { businessKey, countTotal, drawerSummary, paymentBooked } from "./cash-model";
-import { creditBooks, movementSign, ownCreditShifts } from "./credit-model";
+import { creditBooks, creditHealthOf, creditReminderBody, mergeVehicles, movementSign, ownCreditShifts } from "./credit-model";
 import { packPurchaseNote, postPurchaseBatch, purchasePayload, purchasePayloads, unpackPurchaseNote } from "./purchase-model";
 import { reportHtml, workbookBytes } from "./workbook";
 import { bankingPayload } from "./banking-model";
@@ -128,11 +128,18 @@ describe("credit shift-book folding", () => {
     expect(books.movements.every(txn => txn.accountId === "customer")).toBe(true);
     expect(JSON.stringify(filtered)).not.toContain("Other");
   });
+  it("classifies credit health and merges vehicle numbers case-insensitively", () => {
+    expect(creditHealthOf(10_000, 100_000)).toBe("healthy");
+    expect(creditHealthOf(50_000, 100_000)).toBe("watch");
+    expect(creditHealthOf(90_000, 100_000)).toBe("critical");
+    expect(mergeVehicles("ka01ab1234", ["KA01AB1234", "MH12CD5678"], null)).toEqual(["KA01AB1234", "MH12CD5678"]);
+    expect(creditReminderBody({ name: "Fleet", outstanding: 1500, overdue: 200, overdueDays: 5 })).toContain("Fleet");
+  });
 });
 const purchase = (values: Draft = {}): Draft => ({ type: "fuel", vendor: "Vendor", docNo: "INV-1", docDate: "2026-11-03",
-  product: "Petrol", qty: "2", received: "1.99", rate: "80", sellingPrice: "100", amount: "160000", pay: "bank", bank: "Bank", ...values });
+  product: "Petrol", qty: "2000", received: "1990", rate: "80", sellingPrice: "100", amount: "160000", pay: "bank", bank: "Bank", ...values });
 describe("purchase API contracts", () => {
-  it("posts fuel KL quantities and litre prices without local stock commands", () => {
+  it("posts fuel litres converted to KL with litre prices without local stock commands", () => {
     expect(purchasePayload(purchase(), "outlet")).toMatchObject({ outletId: "outlet", kind: "purchase", status: "received", reference: "Vendor",
       partyName: "Vendor", mode: "bank", amount: 160000, net: 160000, lines: [{ productName: "Petrol", qty: 2, qtyReceived: 1.99, rate: 80, sellingPrice: 100, amount: 160000 }] });
     expect(purchasePayload(purchase(), "outlet")).not.toHaveProperty("stockQty");
@@ -196,9 +203,9 @@ describe("purchase API contracts", () => {
     expect(() => purchasePayload(purchase({ sellingPrice: "" }), "outlet")).toThrow("Selling price");
   });
   it("validates and creates all product documents in one draft without client stock mutations", () => {
-    const draft = purchase({ lineCount: "2", "line0.product": "Petrol", "line0.qty": "2", "line0.received": "1.99",
+    const draft = purchase({ lineCount: "2", "line0.product": "Petrol", "line0.qty": "2000", "line0.received": "1990",
       "line0.rate": "80", "line0.sellingPrice": "100", "line0.amount": "160000", "line1.product": "Diesel",
-      "line1.qty": "3", "line1.received": "3", "line1.rate": "70", "line1.sellingPrice": "90", "line1.amount": "210000" });
+      "line1.qty": "3000", "line1.received": "3000", "line1.rate": "70", "line1.sellingPrice": "90", "line1.amount": "210000" });
     const payloads = purchasePayloads(draft, "outlet");
     expect(payloads).toHaveLength(2);
     expect(payloads[1]).toMatchObject({ kind: "purchase", docNo: "INV-1", amount: 210000, lines: [{ productName: "Diesel", qty: 3, qtyReceived: 3, sellingPrice: 90 }] });

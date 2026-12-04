@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { Alert, BackHandler } from "react-native";
 import { usePreventRemove, useNavigation } from "expo-router/react-navigation";
 import { messageOf, scoped } from "../../core/api";
+import { useLiveErrors } from "../../core/live-validation";
 import { useResource } from "../../core/query";
 import { useSession } from "../../core/session";
 import type { Document, Party } from "../../core/types";
 import { dateLabel, money, today } from "../../core/format";
-import { Button, Detail, Empty, ErrorNotice, Field, Label, Loading, Picker, RecordCard, Row, Screen, Section } from "../../ui";
+import { Button, Detail, Empty, ErrorNotice, Field, Label, Loading, Picker, RecordCard, Row, Screen, Section, VehicleNumberSelect } from "../../ui";
 import { AttachmentLink, AttachmentPicker, uploadFinanceFile } from "./attachments";
 
 export interface FinanceDoc extends Document {
@@ -16,8 +17,8 @@ export interface FinanceDoc extends Document {
   lines: (Document["lines"][number] & { qtyReceived?: number | null })[];
 }
 export interface Customer extends Party {
-  altPhone?: string; gstin?: string; customerType?: string; creditPeriodDays?: number;
-  creditStatus?: string; overdueDays?: number;
+  altPhone?: string; email?: string | null; gstin?: string; customerType?: string; creditPeriodDays?: number;
+  creditStatus?: string; overdueDays?: number; vehicles?: string[];
 }
 export interface Vendor { id: string; name: string; phone: string; serviceType: string; address: string }
 export interface Bank { id: string; bankName: string; accountNumber: string; accountType: string; ifsc: string; holderName: string }
@@ -27,6 +28,9 @@ export type Option = { label: string; value: string };
 export type FormField = {
   key: string; label: string; options?: Option[]; numeric?: boolean; multiline?: boolean;
   hint?: string; hidden?: (draft: Draft) => boolean;
+  /** Searchable creatable select (vehicle numbers). */
+  creatable?: boolean;
+  check?: (value: string, draft: Draft) => string | null;
 };
 export const options = (values: string[]): Option[] => values.map(value => ({ label: value.replace(/_/g, " "), value }));
 export const modes = options(["cash", "upi", "card", "bank", "neft", "rtgs", "imps", "cheque", "other"]);
@@ -101,6 +105,11 @@ export function Form({ title, initial, fields, onSave, onCancel, busy, children,
   const working = busy || uploading || submitting;
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const navigation = useNavigation();
+  const liveChecks: Record<string, (value: string, all: Draft) => string | null> = {};
+  for (const field of fields) {
+    if (field.check) liveChecks[field.key] = field.check;
+  }
+  const live = useLiveErrors(draft, liveChecks);
   const confirm = (leave: () => void) => {
     if (working) return;
     if (!dirty) leave();
@@ -113,6 +122,10 @@ export function Form({ title, initial, fields, onSave, onCancel, busy, children,
   async function submit() {
     if (working) return;
     setError(null);
+    if (Object.keys(liveChecks).length && !live.validateAll()) {
+      setError("Check the highlighted fields.");
+      return;
+    }
     setSubmitting(true);
     try { validateDraft?.(draft); await onSave(draft); }
     catch (failure) { setError(messageOf(failure)); }
@@ -135,12 +148,19 @@ export function Form({ title, initial, fields, onSave, onCancel, busy, children,
         ...field, key: `line${index}.${field.key}`, label: `Product ${index + 1} — ${field.label}`,
       }))).flat() : []),
     ].filter(field => !field.hidden?.(draft)).map(field => <React.Fragment key={field.key}>
-      {field.options ? <Picker label={field.label} value={draft[field.key] ?? ""}
+      {field.creatable ? <VehicleNumberSelect label={field.label} value={draft[field.key] ?? ""}
+        options={(field.options ?? []).map(option => option.value).filter(Boolean)}
+        disabled={working || editLocked}
+        onChange={value => setDraft(previous => ({ ...previous, [field.key]: value }))}
+        onCreate={async value => setDraft(previous => ({ ...previous, [field.key]: value }))} />
+        : field.options ? <Picker label={field.label} value={draft[field.key] ?? ""}
         options={draft[field.key] && !field.options.some(option => option.value === draft[field.key])
           ? [{ label: draft[field.key], value: draft[field.key] }, ...field.options] : field.options} disabled={working || editLocked}
         onChange={value => setDraft(previous => ({ ...previous, [field.key]: value }))} />
         : <Field label={field.label} value={draft[field.key] ?? ""} keyboardType={field.numeric ? "decimal-pad" : "default"}
-          multiline={field.multiline} editable={!working && !editLocked} autoCapitalize={field.key.includes("Date") ? "none" : "sentences"}
+          multiline={field.multiline} editable={!working && !editLocked} autoCapitalize={field.key.includes("Date") ? "none" : field.key === "vehicle" || field.key === "gstin" ? "characters" : "sentences"}
+          error={live.errors[field.key]}
+          onBlur={() => { if (field.check) live.touch(field.key); }}
           onChangeText={value => setDraft(previous => ({ ...previous, [field.key]: value }))} />}
       {field.hint ? <Label muted>{field.hint}</Label> : null}
     </React.Fragment>)}{children?.(draft)}</Section>

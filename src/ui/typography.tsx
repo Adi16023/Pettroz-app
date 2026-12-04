@@ -7,8 +7,9 @@ import { colors, fontForWeight } from "./theme";
 
 function typography(style: StyleProp<TextStyle>) {
   const resolved = StyleSheet.flatten(style);
+  // Prefer an explicit Inter family (e.g. fonts.extrabold); otherwise map fontWeight → family.
   return {
-    fontFamily: fontForWeight(resolved?.fontWeight),
+    fontFamily: resolved?.fontFamily ?? fontForWeight(resolved?.fontWeight),
     fontWeight: "normal" as const,
   };
 }

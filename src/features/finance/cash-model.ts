@@ -1,4 +1,5 @@
 import type { Shift } from "../../core/types";
+import { drawerCashFromCounts } from "../../core/denominations";
 import type { Capital, FinanceDoc } from "./shared";
 
 const rounded = (n: number) => Math.round(n * 100) / 100;
@@ -64,5 +65,5 @@ export function parseCounts(note?: string | null): Record<string, number> {
   catch { return {}; }
 }
 export function countTotal(counts: Record<string, number | string>) {
-  return rounded([10, 20, 50, 100, 200, 500].reduce((n, denomination) => n + denomination * (Number(counts[String(denomination)]) || 0), 0) + (Number(counts.coins) || 0));
+  return drawerCashFromCounts(counts);
 }

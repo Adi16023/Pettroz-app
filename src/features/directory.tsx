@@ -17,7 +17,7 @@ export function Directory({ area }: { area: Area }) {
     <View style={s.grid}>{items.map(module => <Pressable key={module.id} accessibilityRole="button" onPress={() => router.push({ pathname: "/module/[module]", params: { module: module.id } })} style={({ pressed }) => [s.tile, pressed && { opacity: 0.7 }]}>
       <View style={s.icon}><Icon name={module.icon} size={24} color={colors.primary} /></View>
       <Text style={s.label}>{module.label}</Text><Text style={s.description}>{module.description}</Text>
-      <Icon name="arrow-forward" size={17} color={colors.muted} style={{ marginTop: 5 }} />
+      <View style={{ marginTop: 5 }}><Icon name="arrow-forward" size={17} color={colors.muted} /></View>
     </Pressable>)}</View>
     {!items.length ? <Empty text="No tools available." /> : null}
   </Screen>;

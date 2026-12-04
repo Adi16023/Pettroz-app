@@ -1,5 +1,6 @@
 import { numberInput, required, validDate } from "../../core/format";
 import type { Draft } from "./shared";
+import { litresAsKl } from "./fuel-stock";
 
 const noteKeys: [string, string][] = [["Driver", "driver"], ["Contact", "contact"], ["Vehicle", "vehicle"], ["Delivery", "delivery"],
   ["Tank", "tank"], ["GST", "gst"], ["Batch", "batch"], ["File", "fileName"], ["File id", "fileId"], ["Remarks", "remarks"], ["Paid", "pay"], ["Bank", "bank"]];
@@ -17,12 +18,19 @@ export function unpackPurchaseNote(note?: string | null): Draft {
   if (rest.length) result.remarks = [result.remarks, ...rest].filter(Boolean).join("\n");
   return result;
 }
+/** Fuel form fields are litres; API / tank books store KL. */
+function fuelQtyToKl(value: string, label: string) {
+  return litresAsKl(numberInput(value, label, false));
+}
 export function purchasePayload(draft: Draft, outletId: string, editing = false) {
   const amount = numberInput(draft.amount, "Invoice amount", false);
-  const qty = numberInput(draft.qty, "Invoice quantity", false);
   const rate = numberInput(draft.rate, "Purchase rate");
+  const qty = draft.type === "fuel"
+    ? fuelQtyToKl(draft.qty, "Invoice quantity (L)")
+    : numberInput(draft.qty, "Invoice quantity", false);
   const received = draft.type === "order" ? undefined : draft.type === "fuel"
-    ? numberInput(draft.received || draft.qty, "Received quantity") || qty : numberInput(draft.received, "Received quantity");
+    ? fuelQtyToKl(draft.received || draft.qty, "Received quantity (L)") || qty
+    : numberInput(draft.received, "Received quantity");
   const product = required(draft.product, "Product");
   const vendor = required(draft.vendor, "Vendor");
   const line = { description: product, productName: product, qty, rate, amount, ...(received === undefined ? {} : { qtyReceived: received }) };

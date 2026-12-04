@@ -5,6 +5,8 @@ import { readToken, storeToken } from "./storage";
 import type { Outlet, User } from "./types";
 import { sessionExpiresAt } from "./session-time";
 import { clearPrivateCache } from "./cache";
+import { warmDesk } from "./desk";
+import { useTabBarStore } from "./tab-bar";
 
 interface Session {
   user: User | null; token: string | null; outlets: Outlet[]; outletId: string;
@@ -50,7 +52,9 @@ export const useSession = create<Session>((set, get) => ({
       const { user, outlets } = await loadIdentity(token);
       if (attempt !== activeAttempt) return;
       clearPrivateCache();
-      set({ user, token, outlets, outletId: outlets[0]?.id ?? "", ready: true });
+      const outletId = outlets[0]?.id ?? "";
+      set({ user, token, outlets, outletId, ready: true });
+      if (outletId) void warmDesk(user.id, outletId);
     } catch (error) {
       if (attempt !== activeAttempt) return;
       configureAuth(null);
@@ -69,7 +73,9 @@ export const useSession = create<Session>((set, get) => ({
       await storeToken(result.token);
       if (attempt !== activeAttempt) return;
       clearPrivateCache();
-      set({ ...identity, token: result.token, outletId: identity.outlets[0]?.id ?? "", ready: true, landingSplash: true });
+      const outletId = identity.outlets[0]?.id ?? "";
+      set({ ...identity, token: result.token, outletId, ready: true, landingSplash: true });
+      if (outletId) void warmDesk(identity.user.id, outletId);
     } catch (error) {
       if (attempt !== activeAttempt) return;
       configureAuth(null);
@@ -81,6 +87,7 @@ export const useSession = create<Session>((set, get) => ({
     ++attempt;
     configureAuth(null);
     clearPrivateCache();
+    useTabBarStore.setState({ holders: {} });
     set({ user: null, token: null, outlets: [], outletId: "", busy: false, ready: true, error: reason ?? null, landingSplash: false });
     try { await storeToken(null); }
     catch (error) { set({ error: `Signed out, but secure storage could not be cleared: ${messageOf(error)}` }); }
@@ -88,6 +95,9 @@ export const useSession = create<Session>((set, get) => ({
   finishLandingSplash: () => set({ landingSplash: false }),
   setOutlet: (id) => {
     if (!get().outlets.some(outlet => outlet.id === id)) throw new Error("You do not have access to that outlet.");
+    clearPrivateCache();
     set({ outletId: id });
+    const userId = get().user?.id;
+    if (userId) void warmDesk(userId, id);
   },
 }));

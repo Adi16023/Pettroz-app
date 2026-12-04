@@ -91,7 +91,7 @@ describe("Stock audit calculations and validation", () => {
     });
     it("preserves opening and gross quantity, leaves testing separate, and never closes on submit", () => {
       const payload = buildShiftPayload(input(), true, ["receipt-id"]);
-      expect(payload.pumps[0]).toEqual({ equipmentId: "pump", opening: 100, closing: 205, qty: 105, test: 5, rate: 100 });
+      expect(payload.pumps[0]).toEqual({ equipmentId: "pump", opening: 100, closing: 205, qty: 105, test: 5, rate: 100, offerId: null, discount: 0 });
       expect(payload.submit).toBe(true);
       expect(payload).not.toHaveProperty("status");
       expect(payload).not.toHaveProperty("closedBy");

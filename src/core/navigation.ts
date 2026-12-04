@@ -1,20 +1,25 @@
 import type { Role, StaffType, User } from "./types";
 export type Area = "overview" | "operations" | "money" | "more";
-export type IconName = "layout-dashboard" | "file-spreadsheet" | "clipboard-list" | "fuel" | "gauge" | "droplets" | "package" | "book-open" | "users" | "contact-round" | "user-check" | "store" | "truck" | "coins" | "wallet-outline" | "banknote" | "landmark" | "receipt-outline" | "timer-outline" | "settings-outline" | "ticket" | "life-buoy" | "scroll-text";
+/** Module icons mirror web `NAV_ICONS` in `Petroz/src/components/shell/rail.tsx`. */
+export type IconName =
+  | "layout-dashboard" | "calendar-days" | "clipboard-list" | "timer-outline" | "fuel" | "receipt-outline"
+  | "ruler" | "droplets" | "oil" | "book-open" | "users" | "contact-round" | "user-check" | "store" | "truck"
+  | "cash" | "wallet-outline" | "banknote" | "landmark" | "download-outline" | "scroll-text" | "ticket"
+  | "settings-outline" | "life-buoy";
 export interface Module { id: string; label: string; description: string; area: Area; icon: IconName }
 export const modules: Module[] = [
   { id: "dashboard", label: "Dashboard", description: "Sales, collections and your outlet at a glance", area: "overview", icon: "layout-dashboard" },
-  { id: "dsr", label: "Daily sales report", description: "Review the day and manage DSR locks", area: "operations", icon: "file-spreadsheet" },
+  { id: "dsr", label: "Daily sales report", description: "Review the day and manage DSR locks", area: "operations", icon: "calendar-days" },
   { id: "my-shift", label: "My shift", description: "Your assigned shift and daily entries", area: "operations", icon: "clipboard-list" },
   { id: "shifts", label: "Shifts", description: "Assignments, readings and reconciliation", area: "operations", icon: "timer-outline" },
   { id: "sales", label: "Sales", description: "Fuel, product and other sales", area: "operations", icon: "fuel" },
   { id: "billing", label: "Billing", description: "Create bills and share saved receipts", area: "operations", icon: "receipt-outline" },
-  { id: "dip", label: "Tank dip", description: "Record and review physical stock", area: "operations", icon: "gauge" },
+  { id: "dip", label: "Tank dip", description: "Record and review physical stock", area: "operations", icon: "ruler" },
   { id: "stock-variation", label: "Stock variation", description: "Reconciliation and saved stock audits", area: "operations", icon: "droplets" },
-  { id: "lube", label: "Lube / Products", description: "Products, stock batches and shop sales", area: "operations", icon: "package" },
+  { id: "lube", label: "Lube / Products", description: "Products, stock batches and shop sales", area: "operations", icon: "oil" },
   { id: "credit", label: "Credit customers", description: "Accounts, transactions and collections", area: "money", icon: "book-open" },
   { id: "ledger", label: "Customer ledgers", description: "Account statements and balances", area: "money", icon: "book-open" },
-  { id: "cash", label: "Cash", description: "Opening cash and denomination counts", area: "money", icon: "coins" },
+  { id: "cash", label: "Cash", description: "Opening cash and denomination counts", area: "money", icon: "cash" },
   { id: "vendors", label: "Vendors", description: "Manage your outlet's suppliers", area: "money", icon: "store" },
   { id: "purchases", label: "Purchases", description: "Fuel receipts and product stock", area: "money", icon: "truck" },
   { id: "banking", label: "Banking", description: "Deposits, settlements and bank accounts", area: "money", icon: "banknote" },
@@ -23,7 +28,7 @@ export const modules: Module[] = [
   { id: "staff", label: "Staff", description: "Team, profiles and permissions", area: "more", icon: "users" },
   { id: "attendance", label: "Attendance", description: "Attendance records and staff presence", area: "more", icon: "user-check" },
   { id: "contacts", label: "Contacts", description: "Customers, businesses and website logins", area: "more", icon: "contact-round" },
-  { id: "exports", label: "Exports", description: "Download and share your reports", area: "more", icon: "file-spreadsheet" },
+  { id: "exports", label: "Exports", description: "Download and share your reports", area: "more", icon: "download-outline" },
   { id: "audit", label: "Activity log", description: "Changes, reviews and audit history", area: "more", icon: "scroll-text" },
   { id: "offers", label: "Offers", description: "Manage existing outlet promotions", area: "more", icon: "ticket" },
   { id: "settings", label: "Settings", description: "Outlet, equipment and operating preferences", area: "more", icon: "settings-outline" },

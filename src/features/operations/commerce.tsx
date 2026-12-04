@@ -12,11 +12,13 @@ import { FormActions, Numeric, QueryState, managers, permitted, useClock, useFee
 import { modeOptions, useModes, type ShiftDetail } from "./shifts";
 import { publicBillLink } from "./public-bill";
 
-type BillLine = { fuel: string; qty: number; rate: number; discount: number; amount: number };
-type Bill = { id: string; billNo: string; billedAt: string; customerName: string | null; vehicleNo: string | null; mobile: string | null; paymentMode: string; pumpNozzle: string | null; attendant: string | null; lines: BillLine[]; total: number; publicToken?: string; cancelledAt: string | null };
-type BillingBook = { stationName: string; address?: string; gstin?: string; nextBillNo: string; bills: Bill[] };
-type DraftLine = { productId: string; qty: string; rate: string; discount: string };
-const blankLine = (): DraftLine => ({ productId: "", qty: "", rate: "", discount: "0" });
+import { billTax } from "../../core/bill-tax";
+import { mobileError } from "../../core/validation";
+type BillLine = { fuel: string; qty: number; rate: number; discount: number; amount: number; kind?: "fuel" | "product" };
+type Bill = { id: string; billNo: string; billedAt: string; customerName: string | null; vehicleNo: string | null; mobile: string | null; paymentMode: string; pumpNozzle: string | null; attendant: string | null; lines: BillLine[]; total: number; publicToken?: string; cancelledAt: string | null; gstRate?: number | null };
+type BillingBook = { stationName: string; address?: string; gstin?: string; nextBillNo: string; bills: Bill[]; gstRate?: number | null; pricesIncludeGst?: boolean };
+type DraftLine = { productId: string; qty: string; rate: string; discount: string; kind: "fuel" | "product" };
+const blankLine = (kind: "fuel" | "product" = "fuel"): DraftLine => ({ productId: "", qty: "", rate: "", discount: "0", kind });
 const escape = (text: unknown) => String(text ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 export function BillingScreen() {
@@ -40,10 +42,20 @@ export function BillingScreen() {
     setSharing(true);
     try {
       const link = bill.cancelledAt ? null : publicBillLink(bill.publicToken);
+      const tax = billTax({
+        lines: bill.lines.map(line => ({ ...line, kind: line.kind ?? "fuel", amount: line.amount })),
+        total: bill.total,
+        gstin: query.data?.gstin,
+        gstRate: bill.gstRate ?? query.data?.gstRate,
+        pricesIncludeGst: query.data?.pricesIncludeGst,
+      });
+      const taxRows = tax.showBreakup
+        ? `<p>Subtotal ${escape(money(tax.subtotal))}<br/>Taxable (products) ${escape(money(tax.taxable))}<br/>CGST ${escape(money(tax.cgst))} · SGST ${escape(money(tax.sgst))}</p>`
+        : "";
       const html = `<html><head><meta charset="utf-8"/><style>body{font-family:Arial;padding:28px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ccc;padding:10px;text-align:left}</style></head><body>
         <h1>${escape(query.data?.stationName)}</h1><p>${escape(query.data?.address)}<br/>GSTIN ${escape(query.data?.gstin)}</p>
         <h2>${bill.cancelledAt ? "CANCELLED · " : ""}Bill ${escape(bill.billNo)}</h2><p>${escape(new Date(bill.billedAt).toLocaleString())}<br/>Customer ${escape(bill.customerName)}<br/>Vehicle ${escape(bill.vehicleNo)}<br/>Mode ${escape(bill.paymentMode)}</p>
-        <table><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Discount</th><th>Amount</th></tr>${bill.lines.map(l => `<tr><td>${escape(l.fuel)}</td><td>${quantity(l.qty)}</td><td>${money(l.rate)}</td><td>${money(l.discount)}</td><td>${money(l.amount)}</td></tr>`).join("")}</table><h2>Total ${money(bill.total)}</h2>${link ? `<p>View / download bill: <a href="${escape(link)}">${escape(link)}</a></p>` : ""}</body></html>`;
+        <table><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Discount</th><th>Amount</th></tr>${bill.lines.map(l => `<tr><td>${escape(l.fuel)}</td><td>${quantity(l.qty)}</td><td>${money(l.rate)}</td><td>${money(l.discount)}</td><td>${money(l.amount)}</td></tr>`).join("")}</table>${taxRows}<h2>Total ${money(tax.grand)}</h2>${link ? `<p>View / download bill: <a href="${escape(link)}">${escape(link)}</a></p>` : ""}</body></html>`;
       const file = await Print.printToFileAsync({ html });
       if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing is not available on this device.");
       await Sharing.shareAsync(file.uri, { mimeType: "application/pdf", dialogTitle: bill.billNo, UTI: "com.adobe.pdf" });
@@ -60,15 +72,25 @@ export function BillingScreen() {
     finally { setSharing(false); }
   }
   if (form && query.data) return <BillForm book={query.data} onBack={() => setForm(false)} onSaved={bill => { setForm(false); setSelected(bill); }} />;
-  if (selected) return <Screen title={selected.billNo} action={<Button title="Back" variant="secondary" onPress={back} />}>
+  if (selected) {
+    const tax = billTax({
+      lines: selected.lines.map(line => ({ ...line, kind: line.kind ?? "fuel", amount: line.amount })),
+      total: selected.total,
+      gstin: query.data?.gstin,
+      gstRate: selected.gstRate ?? query.data?.gstRate,
+      pricesIncludeGst: query.data?.pricesIncludeGst,
+    });
+    return <Screen title={selected.billNo} action={<Button title="Back" variant="secondary" onPress={back} />}>
     <ErrorNotice message={feedback.error ?? write.error} />{feedback.notice && <Label>{feedback.notice}</Label>}
     <Section><Badge label={selected.cancelledAt ? "Cancelled" : "Issued"} /><Label>{new Date(selected.billedAt).toLocaleString()}</Label><Label>{selected.customerName || "Walk-in customer"} · {selected.vehicleNo || "No vehicle"}</Label><Label>{selected.mobile || "No mobile"} · {selected.paymentMode}</Label><Label>Nozzle: {selected.pumpNozzle || "—"} · Attendant: {selected.attendant || "—"}</Label></Section>
-    {selected.lines.map((l, i) => <RecordCard key={i} title={l.fuel} subtitle={`${quantity(l.qty)} × ${money(l.rate)}`}><Label>Discount {money(l.discount)} · {money(l.amount)}</Label></RecordCard>)}
-    <Stat label="Bill total" value={money(selected.total)} />
+    {selected.lines.map((l, i) => <RecordCard key={i} title={l.fuel} subtitle={`${l.kind === "product" ? "Product" : "Fuel"} · ${quantity(l.qty)} × ${money(l.rate)}`}><Label>Discount {money(l.discount)} · {money(l.amount)}</Label></RecordCard>)}
+    {tax.showBreakup ? <Section title="GST breakup"><Stat label="Subtotal" value={money(tax.subtotal)} /><Stat label="Taxable (products only)" value={money(tax.taxable)} /><Stat label={`CGST @ ${tax.rate / 2}%`} value={money(tax.cgst)} /><Stat label={`SGST @ ${tax.rate / 2}%`} value={money(tax.sgst)} /></Section> : null}
+    <Stat label="Bill total" value={money(tax.grand)} />
     <Button title="Share PDF bill" busy={sharing} onPress={() => { void shareBill(selected); }} />
     {!selected.cancelledAt && <Button title="Share public bill link" variant="secondary" busy={sharing} onPress={() => { void shareLink(selected); }} />}
-    {!selected.cancelledAt && canWrite && <Button title="Cancel bill" variant="danger" busy={write.busy} onPress={() => Alert.alert("Cancel bill?", "The saved bill will remain in history marked cancelled.", [{ text: "Keep bill", style: "cancel" }, { text: "Cancel bill", style: "destructive", onPress: () => { void cancel(selected); } }])} />}
+    {!selected.cancelledAt && canWrite && <Button title="Cancel bill" variant="danger" busy={write.busy} onPress={() => Alert.alert("Cancel bill?", "The saved bill will remain in history marked cancelled. Public links stop working.", [{ text: "Keep bill", style: "cancel" }, { text: "Cancel bill", style: "destructive", onPress: () => { void cancel(selected); } }])} />}
   </Screen>;
+  }
   const rows = (query.data?.bills ?? []).filter(b => `${b.billNo} ${b.customerName ?? ""} ${b.vehicleNo ?? ""} ${b.mobile ?? ""}`.toLowerCase().includes(search.toLowerCase()));
   return <Screen title="Billing" subtitle="Latest 200 server bills. Customer bills are separate from sales accounting and do not post a sale."
     action={canWrite ? <Button title="New bill" disabled={!query.data} onPress={() => setForm(true)} /> : undefined}
@@ -91,27 +113,49 @@ function BillForm({ book, onBack, onSaved }: { book: BillingBook; onBack: () => 
   const [payment, setPayment] = useState("cash");
   const [nozzle, setNozzle] = useState("");
   const [attendant, setAttendant] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([blankLine()]);
+  const [lines, setLines] = useState<DraftLine[]>([blankLine("fuel")]);
   const [dirty, setDirty] = useState(false);
   const write = useWrite();
   const feedback = useFeedback();
   const close = useFormBack(onBack, dirty, write.busy);
   const change = (set: (value: string) => void) => (value: string) => { set(value); setDirty(true); };
-  function patch(index: number, patch: Partial<DraftLine>) { setLines(lines.map((line, i) => i === index ? { ...line, ...patch } : line)); setDirty(true); }
+  function patch(index: number, next: Partial<DraftLine>) { setLines(lines.map((line, i) => i === index ? { ...line, ...next } : line)); setDirty(true); }
   const fuels = (products.data ?? []).filter(p => p.kind === "fuel" && p.active !== false);
+  const shop = (products.data ?? []).filter(p => p.kind !== "fuel" && p.active !== false);
+  const previewLines = lines.map(l => {
+    const catalog = l.kind === "product" ? shop : fuels;
+    const product = catalog.find(p => p.id === l.productId);
+    const amount = Math.max(0, Number(l.qty) * Number(l.rate) - Number(l.discount));
+    return { kind: l.kind, amount, fuel: product?.name ?? "" };
+  });
+  const tax = billTax({
+    lines: previewLines,
+    gstin: book.gstin,
+    gstRate: book.gstRate,
+    pricesIncludeGst: book.pricesIncludeGst,
+  });
   async function save() {
     try {
       if (!permitted(user, "invoice_generation")) throw new Error("Billing is not on your permissions.");
-      if (!lines.length) throw new Error("Add at least one fuel line.");
+      if (!lines.length) throw new Error("Add at least one bill line.");
       if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("Use HH:mm for bill time.");
+      const phoneError = mobileError(mobile);
+      if (phoneError) throw new Error(phoneError);
       const savedLines = lines.map(l => {
-        const product = fuels.find(p => p.id === l.productId);
-        if (!product) throw new Error("Choose a fuel for every bill line.");
+        const catalog = l.kind === "product" ? shop : fuels;
+        const product = catalog.find(p => p.id === l.productId);
+        if (!product) throw new Error(`Choose a ${l.kind === "product" ? "product" : "fuel"} for every bill line.`);
         const qty = numberInput(l.qty, "Quantity", false), rate = numberInput(l.rate, "Rate"), discount = numberInput(l.discount, "Discount");
         if (discount > qty * rate) throw new Error("Discount cannot exceed the line value.");
-        return { fuel: product.name, qty, rate, discount };
+        return { fuel: product.name, qty, rate, discount, kind: l.kind, amount: Math.max(0, qty * rate - discount) };
       });
-      const result = await write.save<{ bill: Bill }>("/api/billing", { outletId, billedAt: new Date(`${validDate(date)}T${time}:00+05:30`).toISOString(), customerName: customer.trim(), vehicleNo: vehicle.trim(), mobile: mobile.trim(), paymentMode: payment, pumpNozzle: nozzle.trim(), attendant: attendant.trim(), lines: savedLines });
+      const result = await write.save<{ bill: Bill }>("/api/billing", {
+        outletId,
+        billedAt: new Date(`${validDate(date)}T${time}:00+05:30`).toISOString(),
+        customerName: customer.trim(), vehicleNo: vehicle.trim(), mobile: mobile.trim(),
+        paymentMode: payment, pumpNozzle: nozzle.trim(), attendant: attendant.trim(),
+        lines: savedLines, gstRate: book.gstRate ?? null, total: tax.grand,
+      }, "POST", ["documents", "notifications"]);
       onSaved(result.bill);
     } catch (error) { feedback.fail(error); }
   }
@@ -120,15 +164,27 @@ function BillForm({ book, onBack, onSaved }: { book: BillingBook; onBack: () => 
     <Section><Field label="Date (YYYY-MM-DD)" value={date} onChangeText={change(setDate)} /><Field label="Time (HH:mm, IST)" value={time} onChangeText={change(setTime)} />
       <Field label="Customer name" value={customer} onChangeText={change(setCustomer)} /><Field label="Vehicle number" value={vehicle} autoCapitalize="characters" onChangeText={change(setVehicle)} /><Field label="Mobile" value={mobile} keyboardType="phone-pad" onChangeText={change(setMobile)} />
       <Picker label="Payment mode" value={payment} options={(modes.data ?? []).filter(m => m.active).map(m => ({ value: m.code, label: m.name }))} onChange={change(setPayment)} />
-      <Field label="Pump / nozzle" value={nozzle} onChangeText={change(setNozzle)} /><Field label="Attendant" value={attendant} onChangeText={change(setAttendant)} /></Section>
-    {lines.map((l, i) => <Section key={i} title={`Fuel line ${i + 1}`}>
-      <Picker label="Fuel" value={l.productId} options={fuels.map(p => ({ value: p.id, label: p.name }))} onChange={id => patch(i, { productId: id, rate: String(fuels.find(p => p.id === id)?.sellingPrice ?? 0) })} />
-      <Numeric label="Litres" value={l.qty} onChange={v => patch(i, { qty: v })} /><Numeric label="Rate" value={l.rate} onChange={v => patch(i, { rate: v })} /><Numeric label="Discount amount" value={l.discount} onChange={v => patch(i, { discount: v })} />
+      <Field label="Pump / nozzle" value={nozzle} onChangeText={change(setNozzle)} /><Field label="Attendant" value={attendant} onChangeText={change(setAttendant)} />
+      <Label muted>GST rate {book.gstRate ? `${book.gstRate}%` : "off"} · charged on product lines only, not fuel.</Label>
+    </Section>
+    {lines.map((l, i) => <Section key={i} title={`${l.kind === "product" ? "Product" : "Fuel"} line ${i + 1}`}>
+      <Picker label="Line type" value={l.kind} options={[{ value: "fuel", label: "Fuel" }, { value: "product", label: "Product / lube" }]} onChange={kind => patch(i, { kind: kind as "fuel" | "product", productId: "", rate: "0" })} />
+      <Picker label={l.kind === "product" ? "Product" : "Fuel"} value={l.productId}
+        options={(l.kind === "product" ? shop : fuels).map(p => ({ value: p.id, label: p.name }))}
+        onChange={id => {
+          const catalog = l.kind === "product" ? shop : fuels;
+          patch(i, { productId: id, rate: String(catalog.find(p => p.id === id)?.sellingPrice ?? 0) });
+        }} />
+      <Numeric label={l.kind === "product" ? "Quantity" : "Litres"} value={l.qty} onChange={v => patch(i, { qty: v })} /><Numeric label="Rate" value={l.rate} onChange={v => patch(i, { rate: v })} /><Numeric label="Discount amount" value={l.discount} onChange={v => patch(i, { discount: v })} />
       <Label>Amount {money(Math.max(0, Number(l.qty) * Number(l.rate) - Number(l.discount)))}</Label>
       <Button title="Remove line" variant="danger" disabled={lines.length === 1} onPress={() => { setLines(lines.filter((_, n) => n !== i)); setDirty(true); }} />
     </Section>)}
-    <Button title="Add fuel line" variant="secondary" onPress={() => { setLines([...lines, blankLine()]); setDirty(true); }} />
-    <Stat label="Total" value={money(lines.reduce((sum, l) => sum + Math.max(0, Number(l.qty) * Number(l.rate) - Number(l.discount)), 0))} />
+    <Row>
+      <Button title="Add fuel line" variant="secondary" onPress={() => { setLines([...lines, blankLine("fuel")]); setDirty(true); }} />
+      <Button title="Add product line" variant="secondary" onPress={() => { setLines([...lines, blankLine("product")]); setDirty(true); }} />
+    </Row>
+    {tax.showBreakup ? <Section title="GST preview"><Stat label="Subtotal" value={money(tax.subtotal)} /><Stat label="Taxable products" value={money(tax.taxable)} /><Stat label="CGST" value={money(tax.cgst)} /><Stat label="SGST" value={money(tax.sgst)} /></Section> : null}
+    <Stat label="Total" value={money(tax.grand)} />
     <FormActions busy={write.busy} close={close} save={() => { void save(); }} title="Issue bill" />
   </Screen>;
 }
@@ -162,8 +218,8 @@ export function SalesScreen() {
       <Picker label="Tender filter" value={filter} options={[{ value: "all", label: "All" }, ...modeOptions]} onChange={setFilter} /></Section>
     <ErrorNotice message={feedback.error} />{feedback.notice && <Label>{feedback.notice}</Label>}<QueryState query={query} />
     <KpiGrid>
-      <KpiCard featured label="Posted value" value={money(posted.reduce((sum, d) => sum + d.net, 0))} />
-      <KpiCard label="Sales" value={String(posted.length)} icon="trending-up-outline" wash="fuel" />
+      <KpiCard featured label="Posted value" value={money(posted.reduce((sum, d) => sum + d.net, 0))} icon="banknote" />
+      <KpiCard label="Sales" value={String(posted.length)} icon="fuel" wash="fuel" />
     </KpiGrid>
     {rows.map(d => <RecordCard key={d.id} title={`${d.docNo || d.partyName || "Walk-in sale"} · ${money(d.net)}`} subtitle={`${dateLabel(d.docDate)} · ${d.mode || "No mode"} · ${d.lines.map(l => l.productName).filter(Boolean).join(", ")}`} badge={d.status} onPress={() => setSelected(d)} />)}
     {!query.isLoading && !rows.length && <Empty text="No saved sales for these filters." />}

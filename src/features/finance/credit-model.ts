@@ -1,8 +1,48 @@
 import type { Shift } from "../../core/types";
+import { money } from "../../core/format";
 import type { Customer, FinanceDoc } from "./shared";
 
+export type CreditHealth = "healthy" | "watch" | "critical";
 export interface TempCustomer { id: string; name: string; phone: string; vehicle: string; outstanding: number; virtual?: boolean }
-export interface CreditCustomer extends Customer { virtual?: boolean }
+export interface CreditCustomer extends Customer { virtual?: boolean; vehicles?: string[] }
+
+export function creditHealthOf(outstanding: number, limit: number): CreditHealth {
+  const used = limit > 0 ? outstanding / limit : 0;
+  if (used >= 0.85 || outstanding > 80000) return "critical";
+  if (used >= 0.45 || outstanding > 20000) return "watch";
+  return "healthy";
+}
+export function creditHealthLabel(health: CreditHealth) {
+  if (health === "healthy") return "Healthy";
+  if (health === "watch") return "Watch";
+  return "Critical";
+}
+export function creditHealthTone(health: CreditHealth) {
+  if (health === "healthy") return "ok" as const;
+  if (health === "watch") return "warn" as const;
+  return "bad" as const;
+}
+export function mergeVehicles(...lists: (Iterable<string> | string | null | undefined)[]) {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const list of lists) {
+    const items = typeof list === "string" || list == null ? [list] : list;
+    for (const raw of items) {
+      const name = String(raw ?? "").trim().toUpperCase();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+    }
+  }
+  return out;
+}
+export function creditReminderBody(account: { name: string; outstanding?: number | null; overdue?: number | null; overdueDays?: number | null }) {
+  const outstanding = money(account.outstanding ?? 0);
+  const overdue = account.overdue ? ` Overdue ${money(account.overdue)}${account.overdueDays ? ` (${account.overdueDays} days)` : ""}.` : "";
+  return `Hello ${account.name}, your Petroz credit outstanding is ${outstanding}.${overdue} Please arrange payment. Thank you.`;
+}
 export interface Movement {
   id: string; accountId: string; kind: "lift" | "payment" | "credit_note" | "debit_note";
   amount: number; at: string; note: string; shiftId?: string | null; reference?: string | null;

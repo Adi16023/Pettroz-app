@@ -65,8 +65,8 @@ export function CheckList({ title, options, value, onChange }: { title: string; 
     variant="secondary" onPress={() => onChange(value.includes(option.id) ? value.filter(id => id !== option.id) : [...value, option.id])} />)}
     {!options.length && <Label muted>No available choices.</Label>}</Section>;
 }
-export function QueryState({ query }: { query: { isLoading: boolean; error: unknown; refetch: () => unknown } }) {
-  if (query.isLoading) return <Loading />;
+export function QueryState({ query }: { query: { isLoading?: boolean; isPending?: boolean; error: unknown; refetch: () => unknown } }) {
+  if (query.isPending || query.isLoading) return <Loading />;
   if (query.error) return <ErrorNotice message={messageOf(query.error)} retry={() => { void query.refetch(); }} />;
   return null;
 }

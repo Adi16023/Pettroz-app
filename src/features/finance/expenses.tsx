@@ -4,14 +4,16 @@ import type { Party } from "../../core/types";
 import { money, numberInput, required, validDate } from "../../core/format";
 import { messageOf } from "../../core/api";
 import { Button, ErrorNotice, Field, KpiCard, KpiGrid, Label, Row, Screen, Section, Tabs } from "../../ui";
+import { useExpenseCategories } from "../../core/expense-categories";
 import { type Draft, type FinanceDoc, DeleteAction, DocCard, DocDetail, Form, ResourceStatus, amountField, dateField, modeField,
   newDocument, noteField, options, ready, sum, useDocs, useFinance, yesNo } from "./shared";
 
-const categories = ["Tea / Water", "Electricity", "Maintenance / Repair", "Cleaning", "Transport", "Office / Stationery", "Vendor Payment", "Miscellaneous"];
 export function ExpensesScreen() {
   const { path, outletId, dealer, can, user } = useFinance();
   const resource = useDocs("expense,expense_schedule");
   const people = useResource<Party[]>(path("/api/parties?role=staff"));
+  const expenseCategories = useExpenseCategories();
+  const categories = expenseCategories.names;
   const write = useWrite();
   const [selected, setSelected] = useState<FinanceDoc | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -19,9 +21,9 @@ export function ExpensesScreen() {
   const [error, setError] = useState<string | null>(null);
   function edit(doc?: FinanceDoc, recurring = false) {
     setSelected(doc ?? null);
-    setDraft(doc ? { ...newDocument(), kind: doc.kind, amount: String(doc.net), category: doc.category || "Miscellaneous",
+    setDraft(doc ? { ...newDocument(), kind: doc.kind, amount: String(doc.net), category: doc.category || categories[0] || "Miscellaneous",
       mode: doc.mode || "cash", note: doc.note || "", attachment: doc.attachment || "" } : { ...newDocument(), kind: recurring ? "expense_schedule" : "expense",
-      category: "Tea / Water", reimbursable: "No", deductFromShiftCash: "Yes", partyId: user?.role === "staff" ? user.id : "",
+      category: categories[0] || "Miscellaneous", reimbursable: "No", deductFromShiftCash: "Yes", partyId: user?.role === "staff" ? user.id : "",
       frequency: "Monthly", nextDue: "", vendor: "" });
   }
   if (draft) return <Form title={selected ? "Edit expense" : draft.kind === "expense_schedule" ? "Recurring expense" : "Add expense"}
@@ -93,8 +95,8 @@ export function ExpensesScreen() {
     <ResourceStatus queries={[resource, people]} />
     {ready([resource, people]) ? <>
       <KpiGrid>
-        <KpiCard featured label="Approved / paid expenses" value={money(sum(resource.data ?? [], doc => doc.kind === "expense" && ["approved", "paid"].includes(doc.status) ? doc.net : 0))} />
-        <KpiCard label="Pending approval" value={money(pendingAmount)} trend={{ tone: pendingAmount ? "warn" : "ok", label: pendingAmount ? "Queue" : "Clear" }} />
+        <KpiCard featured label="Approved / paid expenses" value={money(sum(resource.data ?? [], doc => doc.kind === "expense" && ["approved", "paid"].includes(doc.status) ? doc.net : 0))} icon="wallet" />
+        <KpiCard label="Pending approval" value={money(pendingAmount)} icon="warning-outline" wash="alert" trend={{ tone: pendingAmount ? "warn" : "ok", label: pendingAmount ? "Queue" : "Clear" }} />
       </KpiGrid>
       <Tabs value={filter} options={options(["all", "pending", "approved", "paid", "rejected", "open", "cancelled"])} onChange={setFilter} />
       <Field label="Search" value={search} onChangeText={setSearch} />

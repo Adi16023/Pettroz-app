@@ -42,8 +42,8 @@ export function StockOverview() {
     <QueryState query={books} /><ErrorNotice message={feedback.error} />
     {books.data && <>
       <KpiGrid>
-        <KpiCard label="Sold in range" value={`${quantity(rows.reduce((sum, p) => sum + p.sold, 0))} L`} icon="cart-outline" wash="fuel" />
-        <KpiCard label="Restocked in range" value={`${quantity(rows.reduce((sum, p) => sum + p.receipts, 0))} L`} icon="checkmark-done-outline" wash="cash" />
+        <KpiCard label="Sold in range" value={`${quantity(rows.reduce((sum, p) => sum + p.sold, 0))} L`} icon="shopping-cart" wash="fuel" />
+        <KpiCard label="Restocked in range" value={`${quantity(rows.reduce((sum, p) => sum + p.receipts, 0))} L`} icon="package-check" wash="cash" />
       </KpiGrid>
       {rows.map(p => <Section key={p.tankId} title={`${p.label} · ${p.product}`}>
         <Label>{p.status.toUpperCase()}</Label>{p.warning && <Label muted>{p.warning}</Label>}

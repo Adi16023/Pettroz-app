@@ -45,12 +45,26 @@ export type KpiWash = keyof typeof WASH;
 export function KpiGrid({ children }: { children: React.ReactNode }) {
   return <View style={s.kpiGrid}>{children}</View>;
 }
-export function KpiCard({ label, value, hint, icon, wash, featured, trend }: {
+export function KpiCard({ label, value, hint, icon, wash, featured, trend, span }: {
   label: string; value: string; hint?: string; icon?: IconName; wash?: KpiWash; featured?: boolean;
   trend?: { tone: StampTone; label: string };
+  /** `half` = two equal cards on a row; default icon cards share a row in equal thirds. */
+  span?: "third" | "half";
 }) {
-  const tone = featured ? undefined : wash ? WASH[wash] : undefined;
-  return <View style={[s.kpi, featured ? s.kpiFeatured : tone ? { backgroundColor: tone.bg, borderColor: tone.border, borderWidth: 1 } : s.kpiPlain]}>
+  const tone = wash ? WASH[wash] : undefined;
+  const slot = span === "half" ? s.kpiHalf : icon ? s.kpiCompact : undefined;
+  // Web MetricCard layout: circular icon → label → large value (washed dashboard cards).
+  if (tone && icon && !featured) {
+    return <View style={[s.kpi, slot, { backgroundColor: tone.bg, borderColor: tone.border, borderWidth: 1 }]}>
+      <View style={[s.kpiChip, s.kpiChipCompact, { backgroundColor: tone.chip }]}>
+        <Icon name={icon} size={14} color={tone.icon} />
+      </View>
+      <Text style={[s.kpiLabel, s.kpiLabelCompact]}>{label}</Text>
+      <Text selectable style={[s.kpiValue, s.kpiValueCompact]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      {hint ? <Text style={[s.kpiHint, s.kpiHintCompact]} numberOfLines={1}>{hint}</Text> : null}
+    </View>;
+  }
+  return <View style={[s.kpi, slot, featured ? s.kpiFeatured : tone ? { backgroundColor: tone.bg, borderColor: tone.border, borderWidth: 1 } : s.kpiPlain]}>
     <View style={s.kpiTop}>
       <Text style={[s.kpiLabel, featured && { color: "#ffffffb3" }]}>{label}</Text>
       {icon ? <View style={[s.kpiChip, { backgroundColor: featured ? "#ffffff1f" : tone?.chip ?? colors.primaryLight }]}>
@@ -221,16 +235,23 @@ const s = StyleSheet.create({
   flex: { flex: 1 },
   stamp: { borderRadius: 999, paddingHorizontal: 10, height: 24, justifyContent: "center", alignSelf: "flex-start" },
   stampText: { fontSize: 12, fontWeight: "500" },
-  kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, width: "100%" },
   kpi: { flexBasis: "46%", flexGrow: 1, minWidth: 150, borderRadius: 16, padding: 16, overflow: "hidden" },
+  // Equal shares in a row (home uses a dedicated KpiGrid per row so edges line up).
+  kpiCompact: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: "30%", borderRadius: 12, padding: 8 },
+  kpiHalf: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: "46%", borderRadius: 12, padding: 10 },
   kpiPlain: surface,
   kpiFeatured: { backgroundColor: colors.secondary },
   kpiTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 },
   kpiChip: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  kpiChipCompact: { width: 26, height: 26, borderRadius: 13 },
   kpiLabel: { flex: 1, fontSize: 14, lineHeight: 20, color: "#4b4b4b" },
+  kpiLabelCompact: { flex: 0, marginTop: 6, fontSize: 10, lineHeight: 12 },
   kpiValue: { marginTop: 10, fontSize: 24, fontWeight: "600", color: colors.ink, letterSpacing: 0.5, fontVariant: ["tabular-nums"] },
+  kpiValueCompact: { marginTop: 2, fontSize: 14, letterSpacing: -0.2 },
   kpiFoot: { marginTop: 8, flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   kpiHint: { flexShrink: 1, fontSize: 13, color: colors.muted },
+  kpiHintCompact: { marginTop: 2, fontSize: 10 },
   card: { ...surface, padding: 20, gap: 0 },
   cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 12, marginBottom: 20 },
   cardTitle: { fontSize: 18, fontWeight: "600", color: colors.ink, letterSpacing: -0.3 },

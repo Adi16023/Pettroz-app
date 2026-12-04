@@ -21,7 +21,17 @@ function BankBooks({ onAccounts }: { onAccounts: () => void }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [filter, setFilter] = useState("all"), [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const purchases = useDocs("purchase");
   const all = (resource.data ?? []).filter(doc => doc.kind !== "receipt" || doc.category === "cash_deposit");
+  const bankFuel = (purchases.data ?? []).filter(doc => {
+    const pay = (doc.mode || "").toLowerCase();
+    const notePay = /Paid:\s*bank/i.test(doc.note ?? "");
+    return pay === "bank" || notePay;
+  });
+  const deposited = sum(all, doc => doc.category === "cash_deposit" ? doc.net : 0);
+  const transferred = sum(all, doc => doc.kind === "transfer" ? doc.net : 0);
+  const fuelPaidFromBank = sum(bankFuel, doc => doc.net);
+  const bankBalance = round2(deposited - transferred - fuelPaidFromBank);
   const bankOptions = (accounts.data ?? []).map(bank => ({ label: `${bank.bankName} · ${bank.accountNumber}`, value: `${bank.bankName} · ${bank.accountNumber}` }));
   const edit = (doc?: FinanceDoc) => {
     setSelected(doc ?? null);
@@ -63,23 +73,28 @@ function BankBooks({ onAccounts }: { onAccounts: () => void }) {
   </DocDetail>;
   const rows = all.filter(doc => (filter === "all" || (filter === "deposit" ? doc.category === "cash_deposit" : filter === "transfer" ? doc.kind === "transfer" : doc.category === filter))
     && `${doc.docNo} ${doc.partyName} ${doc.reference} ${doc.note}`.toLowerCase().includes(search.toLowerCase()));
-  return <Screen title="Banking" refreshing={resource.isFetching || accounts.isFetching}
-    onRefresh={() => { void resource.refetch(); void accounts.refetch(); }}
-    action={dealer && ready([resource, accounts]) ? <Button title="Record" onPress={() => edit()} /> : undefined}>
+  const fuelRows = filter === "all" || filter === "fuel"
+    ? bankFuel.filter(doc => `${doc.docNo} ${doc.partyName} ${doc.reference} ${doc.note}`.toLowerCase().includes(search.toLowerCase()))
+    : [];
+  return <Screen title="Banking" refreshing={resource.isFetching || accounts.isFetching || purchases.isFetching}
+    onRefresh={() => { void resource.refetch(); void accounts.refetch(); void purchases.refetch(); }}
+    action={dealer && ready([resource, accounts, purchases]) ? <Button title="Record" onPress={() => edit()} /> : undefined}>
     <Button title="Manage bank accounts" variant="secondary" onPress={onAccounts} />
-    <ResourceStatus queries={[resource, accounts]} />
-    {ready([resource, accounts]) ? <>
+    <ResourceStatus queries={[resource, accounts, purchases]} />
+    {ready([resource, accounts, purchases]) ? <>
       <KpiGrid>
-        <KpiCard featured label="Cash deposited" value={money(sum(all, doc => doc.category === "cash_deposit" ? doc.net : 0))} />
-        <KpiCard label="B2B transfers" value={money(sum(all, doc => doc.kind === "transfer" ? doc.net : 0))} />
-        <KpiCard label="POS pending" value={money(sum(all, doc => doc.kind === "settlement" && doc.category === "pos" && doc.status === "pending" ? doc.amount : 0))} />
-        <KpiCard label="Wallet pending" value={money(sum(all, doc => doc.kind === "settlement" && doc.category === "wallet" && doc.status === "pending" ? doc.amount : 0))} />
-        <KpiCard label="Bank movement" hint="Deposits + transfers" value={money(sum(all, doc => doc.category === "cash_deposit" || doc.kind === "transfer" ? doc.net : 0))} />
-        <KpiCard label="Difference" hint="Gross − net − charges" value={money(sum(all, doc => doc.kind === "settlement" ? doc.amount - doc.net - (doc.charges ?? 0) : 0))} />
+        <KpiCard featured label="Bank balance" value={money(bankBalance)} hint="Deposits − B2B − fuel paid from bank" icon="landmark" />
+        <KpiCard label="Cash deposited" value={money(deposited)} icon="banknote" wash="cash" />
+        <KpiCard label="Bank outflows" value={money(transferred + fuelPaidFromBank)} hint="B2B transfers and fuel paid from bank" icon="arrow-up-outline" wash="expense" />
+        <KpiCard label="POS pending" value={money(sum(all, doc => doc.kind === "settlement" && doc.category === "pos" && doc.status === "pending" ? doc.amount : 0))} icon="card-outline" wash="pos" />
+        <KpiCard label="Wallet pending" value={money(sum(all, doc => doc.kind === "settlement" && doc.category === "wallet" && doc.status === "pending" ? doc.amount : 0))} icon="wallet" wash="upi" />
+        <KpiCard label="Difference" hint="Gross − net − charges" value={money(sum(all, doc => doc.kind === "settlement" ? doc.amount - doc.net - (doc.charges ?? 0) : 0))} icon="scale" wash="alert" />
       </KpiGrid>
-      <Tabs value={filter} options={options(["all", "deposit", "transfer", "pos", "wallet"])} onChange={setFilter} />
+      <Tabs value={filter} options={[...options(["all", "deposit", "transfer", "pos", "wallet"]), { label: "Fuel (bank)", value: "fuel" }]} onChange={setFilter} />
       <Field label="Search" value={search} onChangeText={setSearch} />
-      {!rows.length ? <Label muted>No matching banking entries.</Label> : rows.map(doc => <DocCard key={doc.id} doc={doc} onPress={() => setSelected(doc)} />)}
+      {filter !== "fuel" && (!rows.length ? <Label muted>No matching banking entries.</Label> : rows.map(doc => <DocCard key={doc.id} doc={doc} onPress={() => setSelected(doc)} />))}
+      {(filter === "all" || filter === "fuel") && fuelRows.map(doc => <DocCard key={`fuel-${doc.id}`} doc={{ ...doc, category: "fuel_purchase_bank", amount: -doc.amount, net: -doc.net }} onPress={() => setSelected(doc)} />)}
+      {filter === "fuel" && !fuelRows.length ? <Label muted>No bank-paid fuel purchases in this view.</Label> : null}
     </> : null}
   </Screen>;
 }

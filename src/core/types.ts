@@ -50,8 +50,20 @@ export interface Equipment {
   parentId?: string | null; active?: boolean; dipChart?: { mm: number; litres: number }[];
 }
 export type ShiftStatus = "open" | "upcoming" | "closed";
+export type ShiftDuty = {
+  id?: string;
+  partyId: string | null;
+  nozzleId: string | null;
+  windowStart: string;
+  windowEnd: string;
+  checkedOutAt: string | null;
+  partyName?: string | null;
+  nozzleLabel?: string | null;
+};
 export interface Shift {
   id: string; outletId: string; label: string; startsAt: string; endsAt: string;
   status: ShiftStatus; expectedCash: number; declaredCash: number | null;
   closedBy?: string | null; approvedBy?: string | null; entry: ApiRecord;
+  type?: string | null;
+  duties?: ShiftDuty[];
 }

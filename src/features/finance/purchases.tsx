@@ -6,6 +6,7 @@ import { messageOf } from "../../core/api";
 import { Button, ErrorNotice, Field, KpiCard, KpiGrid, Label, Screen, Stat, Tabs } from "../../ui";
 import { type Bank, type Draft, type FinanceDoc, type Vendor, DeleteAction, DocCard, DocDetail, Form, ResourceStatus, amountField,
   dateField, modeField, newDocument, noteField, options, ready, round2, sum, useDocs, useFinance } from "./shared";
+import { klAsLitres } from "./fuel-stock";
 import { postPurchaseBatch, purchaseDraftLines, purchasePayload, unpackPurchaseNote } from "./purchase-model";
 export function PurchasesScreen() {
   const { path, outletId, dealer } = useFinance();
@@ -27,9 +28,14 @@ export function PurchasesScreen() {
     postedLines.current = 0; setPostedCount(0);
     setSelected(doc ?? null);
     const line = [...(doc?.lines ?? [])].sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""))[0];
+    const fuel = doc ? doc.kind !== "purchase_order" && doc.category !== "lube" : true;
+    const qtyKl = line?.qty ?? 0;
+    const receivedKl = line?.qtyReceived ?? line?.qty ?? 0;
     setDraft(doc ? { ...newDocument(), ...unpackPurchaseNote(doc.note), type: doc.kind === "purchase_order" ? "order" : doc.category === "lube" ? "shop" : "fuel",
       vendor: doc.reference || doc.partyName || "", docNo: doc.docNo || "", docDate: doc.docDate.slice(0, 10), dueDate: doc.dueDate?.slice(0, 10) || "",
-      product: line?.productName || line?.description || "", qty: String(line?.qty ?? 0), received: String(line?.qtyReceived ?? line?.qty ?? 0),
+      product: line?.productName || line?.description || "",
+      qty: String(fuel ? klAsLitres(qtyKl) : qtyKl),
+      received: String(fuel ? klAsLitres(receivedKl) : receivedKl),
       rate: String(line?.rate ?? 0), amount: String(doc.net), pay: doc.mode || "credit" }
       : { ...newDocument(), type: "fuel", vendor: "", docNo: "", dueDate: "", product: "", qty: "", received: "", rate: "", sellingPrice: "", gst: "", pay: "credit", bank: "", lineCount: "1" });
   }
@@ -57,8 +63,8 @@ export function PurchasesScreen() {
       editLocked={postedCount > 0}
       repeat={!selected ? { countKey: "lineCount", fields: [
         { key: "product", label: "Existing product", options: productOptions },
-        { key: "qty", label: "Invoice quantity (fuel KL / shop units)", numeric: true },
-        { key: "received", label: "Received quantity (fuel KL)", numeric: true, hidden: d => d.type !== "fuel" },
+        { key: "qty", label: "Invoice quantity (fuel L / shop units)", numeric: true },
+        { key: "received", label: "Received quantity (fuel L)", numeric: true, hidden: d => d.type !== "fuel" },
         { key: "rate", label: "Purchase rate (per litre / unit)", numeric: true },
         { key: "sellingPrice", label: "Selling price", numeric: true, hidden: d => d.type === "order" },
         { key: "gst", label: "GST %" }, { key: "amount", label: "Final invoice line amount", numeric: true },
@@ -67,12 +73,12 @@ export function PurchasesScreen() {
       ] } : undefined}
       attachment={{ outletId, kind: "purchase", idKey: "fileId", nameKey: "fileName" }}
       fields={[
-        ...(!selected ? [{ key: "type", label: "Purchase type", options: [{ label: "Fuel purchase (KL)", value: "fuel" }, { label: "Lube / shop purchase", value: "shop" }, { label: "Purchase order", value: "order" }] }] : []),
+        ...(!selected ? [{ key: "type", label: "Purchase type", options: [{ label: "Fuel purchase (litres)", value: "fuel" }, { label: "Lube / shop purchase", value: "shop" }, { label: "Purchase order", value: "order" }] }] : []),
         dateField, { key: "vendor", label: "Vendor", options: vendorOptions.some(option => option.value === draft.vendor) || !draft.vendor ? vendorOptions : [{ label: draft.vendor, value: draft.vendor }, ...vendorOptions] },
         { key: "docNo", label: "Invoice / order number" }, { key: "dueDate", label: "Expected delivery / due date (optional YYYY-MM-DD)" },
         { key: "product", label: "Existing product", options: productOptions.some(option => option.value === draft.product) || !draft.product ? productOptions : [{ label: draft.product, value: draft.product }, ...productOptions] },
-        { key: "qty", label: "Invoice quantity (fuel: KL; shop: units)", numeric: true },
-        { key: "received", label: "Received quantity (fuel: KL; shop: units)", numeric: true, hidden: (d: Draft) => d.type === "order" },
+        { key: "qty", label: "Invoice qty (fuel: litres; shop: units)", numeric: true },
+        { key: "received", label: "Received qty (fuel: litres; shop: units)", numeric: true, hidden: (d: Draft) => d.type === "order" },
         { key: "rate", label: "Purchase rate (fuel: per litre; shop: per unit)", numeric: true },
         ...(!selected ? [{ key: "sellingPrice", label: "Selling price (per litre / unit)", numeric: true, hidden: (d: Draft) => d.type === "order" }] : []),
         { key: "gst", label: "GST %" }, amountField,
@@ -101,9 +107,9 @@ export function PurchasesScreen() {
         }
         setDraft(null); setSelected(null);
       }}>{values => <><Stat label={selected ? "Suggested base (before GST)" : "Invoice total (all products)"}
-        value={money(selected ? round2((Number(values.qty) || 0) * (Number(values.rate) || 0) * (values.type === "fuel" ? 1000 : 1))
+        value={money(selected ? round2((Number(values.qty) || 0) * (Number(values.rate) || 0))
           : Array.from({ length: Number(values.lineCount) || 1 }, (_, index) => Number(values[`line${index}.amount`]) || 0).reduce((a, b) => a + b, 0))} />
-        <Label muted>Enter each final line amount including tax. All lines are validated before posting. Like the web, each product creates its own purchase document; the server applies received stock and FIFO. Blank or zero fuel received quantity defaults to invoice quantity; shop received quantity equals invoice quantity.</Label>
+        <Label muted>Fuel quantities are entered in litres and saved as KL for tank books. Enter each final line amount including tax. Blank fuel received quantity defaults to invoice quantity.</Label>
         {postedCount ? <Label>{postedCount} products saved. Inputs are locked to avoid changing already-posted lines; Save retries remaining lines only.</Label> : null}
         {selected ? <Label muted>The API edits the first line only. Selling-price updates are supported on new receipts, not on edits.</Label> : null}
       </>}</Form>;
@@ -132,10 +138,10 @@ export function PurchasesScreen() {
     action={dealer && ready(queries) ? <Button title={tab === "payments" ? "Record" : "Create"} onPress={() => tab === "payments" ? payment() : edit()} /> : undefined}>
     <ResourceStatus queries={queries} />
     {ready(queries) ? <><KpiGrid>
-      <KpiCard featured label="Total purchases" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" ? doc.net : 0))} />
-      <KpiCard label="Fuel purchases" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" && doc.category !== "lube" ? doc.net : 0))} />
-      <KpiCard label="Lube / product" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" && doc.category === "lube" ? doc.net : 0))} />
-      <KpiCard label="Unpaid bills" value={String((resource.data ?? []).filter(doc => doc.kind === "purchase" && doc.status !== "paid").length)} />
+      <KpiCard featured label="Total purchases" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" ? doc.net : 0))} icon="truck" />
+      <KpiCard label="Fuel purchases" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" && doc.category !== "lube" ? doc.net : 0))} icon="fuel" wash="fuel" />
+      <KpiCard label="Lube / product" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" && doc.category === "lube" ? doc.net : 0))} icon="oil" wash="shop" />
+      <KpiCard label="Unpaid bills" value={String((resource.data ?? []).filter(doc => doc.kind === "purchase" && doc.status !== "paid").length)} icon="bill" wash="alert" />
     </KpiGrid>
       <Tabs value={tab} options={options(["all", "fuel", "shop", "orders", "payments"])} onChange={setTab} />
       <Field label="Search invoices / vendors / products" value={search} onChangeText={setSearch} />

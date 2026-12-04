@@ -1,10 +1,19 @@
 import React, { useState } from "react";
+import { Linking, Share, View } from "react-native";
 import { useResource, useWrite } from "../../core/query";
 import type { Product, Shift } from "../../core/types";
 import { dateLabel, money, numberInput, required, validDate } from "../../core/format";
+import {
+  checkIndianMobile, checkOptionalEmail, checkOptionalGstin, checkOptionalIndianMobile, checkRequiredText, checkVehicleNumber,
+  isEmail, isGstin, isIndianMobile, normalizeIndianMobile,
+} from "../../core/validation";
+import { useLiveError } from "../../core/live-validation";
 import { messageOf } from "../../core/api";
-import { Button, Detail, ErrorNotice, Field, KpiCard, KpiGrid, Label, RecordCard, Row, Screen, Section, Stat, Tabs } from "../../ui";
-import { creditBooks, movementSign, ownCreditShifts, type CreditCustomer, type Movement, type TempCustomer } from "./credit-model";
+import { Button, Detail, ErrorNotice, Field, KpiCard, KpiGrid, Label, RecordCard, Row, Screen, Section, Stat, Stamp, Tabs } from "../../ui";
+import {
+  creditBooks, creditHealthLabel, creditHealthOf, creditHealthTone, creditReminderBody, mergeVehicles, movementSign,
+  ownCreditShifts, type CreditCustomer, type Movement, type TempCustomer,
+} from "./credit-model";
 import { type Customer, type Draft, type FinanceDoc, DeleteAction, DocDetail, Form, ResourceStatus, amountField, dateField, modeField,
   newDocument, noteField, options, ready, round2, sum, useFinance, useLocalBack } from "./shared";
 import { shareReport } from "./export-files";
@@ -21,11 +30,15 @@ export function CreditScreen({ ledger = false }: { ledger?: boolean }) {
   const write = useWrite();
   const [tab, setTab] = useState(ledger ? "movements" : "customers"), [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(own ? user.id : null);
+  const [detailTab, setDetailTab] = useState("overview");
   const [movement, setMovement] = useState<Movement | null>(null);
   const [tempId, setTempId] = useState<string | null>(null);
   const [form, setForm] = useState<{ type: string; initial: Draft } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [draftVehicle, setDraftVehicle] = useState("");
+  const [vehicleBusy, setVehicleBusy] = useState(false);
+  const vehicleLive = useLiveError(draftVehicle, checkVehicleNumber);
   const rawCustomers = Array.isArray(people.data) ? people.data : people.data ? [people.data] : [];
   const customers = own ? rawCustomers.filter(account => account.id === user.id) : rawCustomers;
   const scopedDocs = own ? (docs.data ?? []).filter(doc => doc.partyId === user.id) : docs.data ?? [];
@@ -33,10 +46,18 @@ export function CreditScreen({ ledger = false }: { ledger?: boolean }) {
   const books = creditBooks(customers, scopedDocs, scopedShifts, own ? [] : temporary.data ?? []);
   const selected = books.accounts.find(account => account.id === (own ? user.id : selectedId));
   const temp = books.temps.find(person => person.id === tempId);
-  useLocalBack(!form && (movement || temp || (!own && selected)) ? () => { if (movement) setMovement(null); else if (temp) setTempId(null); else setSelectedId(null); } : null);
+  useLocalBack(!form && (movement || temp || (!own && selected)) ? () => {
+    if (movement) setMovement(null);
+    else if (temp) setTempId(null);
+    else { setSelectedId(null); setDetailTab("overview"); setDraftVehicle(""); vehicleLive.reset(); }
+  } : null);
   const customerFields = [
-    { key: "name", label: "Customer name" }, { key: "phone", label: "Mobile" }, { key: "altPhone", label: "Alternate mobile" },
-    { key: "email", label: "Email" }, { key: "address", label: "Address", multiline: true }, { key: "designation", label: "Notes", multiline: true },
+    { key: "name", label: "Customer name", check: (value: string) => checkRequiredText(value, "Customer name") },
+    { key: "phone", label: "Mobile", check: (value: string) => checkIndianMobile(value, "mobile") },
+    { key: "altPhone", label: "Alternate mobile", check: (value: string) => checkOptionalIndianMobile(value, "alternate mobile") },
+    { key: "email", label: "Email", check: (value: string) => checkOptionalEmail(value) },
+    { key: "address", label: "Address", multiline: true },
+    { key: "designation", label: "Notes", multiline: true },
   ];
   function showForm(type: string, initial: Draft = {}) {
     write.clearError(); setError(null);
@@ -45,28 +66,45 @@ export function CreditScreen({ ledger = false }: { ledger?: boolean }) {
   function editCustomer(account: CreditCustomer) {
     showForm("edit_customer", Object.fromEntries(customerFields.map(field => [field.key, String((account as unknown as Draft)[field.key] ?? "")])));
   }
+  const selectedVehicles = (() => {
+    if (!selected) return [] as string[];
+    const fromMoves = books.movements.filter(txn => txn.accountId === selected.id).map(txn => {
+      const match = txn.note.match(/·\s*([A-Z0-9-]+)\s*$/i);
+      return match?.[1] ?? "";
+    });
+    return mergeVehicles(selected.vehicles, selected.vehicle, fromMoves);
+  })();
+
   if (form) {
     const type = form.type;
     const editingCustomer = type === "edit_customer";
     const customerForm = editingCustomer || type === "new_customer";
     const tempForm = type === "new_temp" || type === "edit_temp";
+    const vehicleOptions = selectedVehicles.map(value => ({ label: value, value }));
     const fields = customerForm ? [...customerFields, ...(!editingCustomer ? [
       { key: "customerType", label: "Customer type", options: options(["Retail", "Fleet", "Transport", "Corporate", "Government", "Other"]) },
-      { key: "gstin", label: "GSTIN" }, { key: "vehicle", label: "Vehicle" },
+      { key: "gstin", label: "GSTIN", check: (value: string) => checkOptionalGstin(value) },
+      { key: "vehicle", label: "Vehicle", creatable: true, options: vehicleOptions },
       { key: "creditLimit", label: "Credit limit", numeric: true }, { key: "creditPeriodDays", label: "Credit period (days)", numeric: true },
-    ] : [])] : tempForm ? [{ key: "name", label: "Customer name" }, { key: "phone", label: "Mobile" }, { key: "vehicle", label: "Vehicle" }]
-      : type === "sale" ? [dateField, { key: "docNo", label: "Invoice number (optional)" },
-        { key: "product", label: "Product", options: (products.data ?? []).filter(product => product.active !== false).map(product => ({ label: product.name, value: product.name })) },
-        { key: "qty", label: "Quantity (fuel: litres; shop: units)", numeric: true }, { key: "rate", label: "Rate", numeric: true },
-        { key: "vehicle", label: "Vehicle" }, { key: "dueDate", label: "Due date (optional YYYY-MM-DD)" }, noteField]
-        : type === "invoice" ? [{ key: "docNo", label: "Invoice number" }]
-          : [dateField, amountField, modeField, { key: "reference", label: "Payment reference" }, noteField];
+    ] : [])] : tempForm ? [
+      { key: "name", label: "Customer name", check: (value: string) => checkRequiredText(value, "Customer name") },
+      { key: "phone", label: "Mobile" },
+      { key: "vehicle", label: "Vehicle", creatable: true, options: [] },
+    ] : type === "sale" ? [dateField, { key: "docNo", label: "Invoice number (optional)" },
+      { key: "product", label: "Product", options: (products.data ?? []).filter(product => product.active !== false).map(product => ({ label: product.name, value: product.name })) },
+      { key: "qty", label: "Quantity (fuel: litres; shop: units)", numeric: true }, { key: "rate", label: "Rate", numeric: true },
+      { key: "vehicle", label: "Vehicle", creatable: true, options: vehicleOptions },
+      { key: "dueDate", label: "Due date (optional YYYY-MM-DD)" }, noteField]
+      : type === "invoice" ? [{ key: "docNo", label: "Invoice number" }]
+        : [dateField, amountField, modeField, { key: "reference", label: "Payment reference" }, noteField];
     return <Form title={customerForm ? editingCustomer ? "Edit customer" : "Add credit customer" : tempForm ? "Temporary credit customer" : type === "sale" ? "Credit sale" : type === "invoice" ? "Edit invoice number" : `Collect from ${selected?.name ?? ""}`}
       initial={form.initial} fields={fields} busy={write.busy} onCancel={() => setForm(null)}
       onSave={async values => {
         if (customerForm) {
-          const phone = required(values.phone, "Mobile").replace(/\D/g, "");
-          if (phone.length < 10) throw new Error("Enter a mobile number with at least 10 digits.");
+          const phone = normalizeIndianMobile(required(values.phone, "Mobile"));
+          if (!isIndianMobile(phone)) throw new Error("Enter a 10-digit mobile starting with 6–9.");
+          if (values.gstin?.trim() && !isGstin(values.gstin)) throw new Error("Enter a valid 15-character GSTIN.");
+          if (values.email?.trim() && !isEmail(values.email)) throw new Error("Enter a valid email address.");
           const body: Record<string, unknown> = { name: required(values.name, "Name"), phone, altPhone: values.altPhone.trim() || null,
             email: values.email.trim() || null, address: values.address.trim() || null, designation: values.designation.trim() || null };
           if (!editingCustomer) Object.assign(body, { outletId, role: "credit_customer", customerType: values.customerType, gstin: values.gstin.trim() || null,
@@ -118,6 +156,37 @@ export function CreditScreen({ ledger = false }: { ledger?: boolean }) {
     } catch (failure) { setError(messageOf(failure)); }
     finally { setSharing(false); }
   }
+  async function remindCustomer() {
+    if (!selected) return;
+    setError(null);
+    const text = creditReminderBody(selected);
+    const digits = normalizeIndianMobile(selected.phone ?? "");
+    const withCountry = digits.length === 10 ? `91${digits}` : digits;
+    try {
+      if (withCountry.length >= 10) {
+        await Linking.openURL(`https://wa.me/${withCountry}?text=${encodeURIComponent(text)}`);
+        return;
+      }
+      await Share.share({ message: text, title: `${selected.name} reminder` });
+    } catch (failure) { setError(messageOf(failure)); }
+  }
+  async function addVehicle() {
+    if (!selected || selected.virtual) return;
+    if (!vehicleLive.validateNow()) return;
+    const vehicle = draftVehicle.trim().toUpperCase();
+    if (selectedVehicles.some(item => item.toLowerCase() === vehicle.toLowerCase())) {
+      setError("That vehicle number is already on this customer.");
+      return;
+    }
+    setVehicleBusy(true); setError(null);
+    try {
+      await write.save(`/api/parties/${selected.id}/vehicles`, { vehicle }, "POST");
+      setDraftVehicle("");
+      vehicleLive.reset();
+      await people.refetch();
+    } catch (failure) { setError(messageOf(failure)); }
+    finally { setVehicleBusy(false); }
+  }
   const selectedMovement = movement && (docs.data ?? []).find(doc => doc.id === movement.id);
   if (movement) return selectedMovement ? <DocDetail doc={selectedMovement} onBack={() => setMovement(null)}>
     {!ledger && !own && writable && selectedMovement.kind === "sale" ? <Button title="Edit invoice number" onPress={() => showForm("invoice", { docNo: movement.docNo ?? "" })} /> : null}
@@ -134,26 +203,65 @@ export function CreditScreen({ ledger = false }: { ledger?: boolean }) {
   </Screen>;
   if (selected) {
     const movements = books.movements.filter(txn => txn.accountId === selected.id).sort((a, b) => b.at.localeCompare(a.at));
+    const limit = selected.creditLimit ?? 0;
+    const outstanding = selected.outstanding ?? 0;
+    const available = round2(limit - outstanding);
+    const usedPct = limit > 0 ? Math.min(100, Math.round((outstanding / limit) * 100)) : 0;
+    const health = creditHealthOf(outstanding, limit);
     return <Screen title={own ? "My account" : selected.name} subtitle={own ? "Read-only customer statement" : selected.phone ?? ""}
       refreshing={queries.some(query => query.isFetching)} onRefresh={() => queries.forEach(query => { void query.refetch(); })}
-      action={!own ? <Button title="Back" variant="secondary" onPress={() => setSelectedId(null)} /> : undefined}>
-      <ResourceStatus queries={queries} /><ErrorNotice message={error} />
-      {ready(queries) ? <><Section title={selected.name}>
-        <Stat label="Outstanding (including unposted shift credit)" value={money(selected.outstanding)} />
-        <Stat label="Credit limit" value={money(selected.creditLimit)} /><Stat label="Overdue" value={money(selected.overdue)} />
-        <Detail data={{ phone: selected.phone, address: selected.address, vehicle: selected.vehicle, creditStatus: selected.creditStatus, creditPeriodDays: selected.creditPeriodDays }} />
+      action={!own ? <Button title="Back" variant="secondary" onPress={() => { setSelectedId(null); setDetailTab("overview"); }} /> : undefined}>
+      <ResourceStatus queries={queries} /><ErrorNotice message={error ?? write.error} />
+      {ready(queries) ? <><Section>
+        <Row>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Label>{selected.customerType || "Credit customer"}</Label>
+            <Stamp label={creditHealthLabel(health)} tone={creditHealthTone(health)} />
+          </View>
+          {!own && !ledger ? <Button title="Remind" variant="secondary" onPress={() => { void remindCustomer(); }} /> : null}
+        </Row>
+        <KpiGrid>
+          <KpiCard featured label="Outstanding" value={money(outstanding)} hint={limit > 0 ? `${usedPct}% of ${money(limit)} limit` : "No limit set"} icon="book-open" />
+          <KpiCard label="Available" value={money(available)} icon="wallet" wash="cash" />
+          <KpiCard label="Overdue" value={money(selected.overdue)} icon="warning-outline" wash="alert" />
+          <KpiCard label="Credit limit" value={money(limit)} icon="landmark" wash="upi" />
+        </KpiGrid>
+        <Detail data={{ phone: selected.phone, altPhone: selected.altPhone, email: selected.email, address: selected.address,
+          vehicle: selected.vehicle, creditStatus: selected.creditStatus, creditPeriodDays: selected.creditPeriodDays, gstin: selected.gstin }} />
       </Section>
         {!own && !ledger && writable && !selected.virtual ? <Row>
           {can("payment_entry") ? <Button title="Collect payment" onPress={() => showForm("payment")} /> : null}
-          {can("credit_sale") ? <Button title="Credit sale" variant="secondary" onPress={() => showForm("sale", { qty: "", rate: "", product: "", docNo: "", vehicle: selected.vehicle ?? "", dueDate: "" })} /> : null}
+          {can("credit_sale") ? <Button title="Credit sale" variant="secondary" onPress={() => showForm("sale", {
+            qty: "", rate: "", product: "", docNo: "", vehicle: selectedVehicles[0] ?? selected.vehicle ?? "", dueDate: "",
+          })} /> : null}
         </Row> : null}
         {!own && !ledger && owner && !selected.virtual ? <Button title="Edit customer" variant="secondary" onPress={() => editCustomer(selected)} /> : null}
-        {!own && !ledger && owner && !selected.virtual && (selected.outstanding ?? 0) <= 0 ? <DeleteAction title="Deactivate customer"
+        {!own && !ledger && owner && !selected.virtual && outstanding <= 0 ? <DeleteAction title="Deactivate customer"
           description="Remove this customer from the active credit directory while preserving their historical documents." busy={write.busy}
           onDelete={async reason => { await write.save(`/api/parties/${selected.id}`, { active: false, detail: reason }, "PATCH"); setSelectedId(null); }} /> : null}
         <Row><Button title="Statement XLSX" variant="secondary" busy={sharing} onPress={() => { void shareStatement("xlsx"); }} />
           <Button title="Statement PDF" variant="secondary" disabled={sharing} onPress={() => { void shareStatement("pdf"); }} /></Row>
-        {!movements.length ? <Label muted>No ledger movements.</Label> : movements.map(txn => <MovementCard key={txn.id} txn={txn} onPress={() => setMovement(txn)} />)}
+        <Tabs value={detailTab} options={options(["overview", "vehicles", "ledger"])} onChange={setDetailTab} />
+        {detailTab === "overview" ? <>
+          <Label muted>Outstanding includes unposted shift credit allocations.</Label>
+          {!movements.length ? <Label muted>No ledger movements.</Label>
+            : movements.slice(0, 8).map(txn => <MovementCard key={txn.id} txn={txn} onPress={() => setMovement(txn)} />)}
+          {movements.length > 8 ? <Button title="View full ledger" variant="secondary" onPress={() => setDetailTab("ledger")} /> : null}
+        </> : null}
+        {detailTab === "vehicles" ? <Section title="Vehicles">
+          {!selectedVehicles.length ? <Label muted>No vehicles on this customer yet.</Label>
+            : selectedVehicles.map(vehicle => <RecordCard key={vehicle} title={vehicle} />)}
+          {!own && !ledger && writable && !selected.virtual ? <>
+            <Field label="Add vehicle number" value={draftVehicle} autoCapitalize="characters"
+              error={vehicleLive.error} onBlur={vehicleLive.onBlur}
+              onChangeText={value => { setDraftVehicle(value.toUpperCase()); setError(null); }} />
+            <Button title="Save vehicle" busy={vehicleBusy || write.busy} onPress={() => { void addVehicle(); }} />
+          </> : null}
+        </Section> : null}
+        {detailTab === "ledger" ? <>
+          {!movements.length ? <Label muted>No ledger movements.</Label>
+            : movements.map(txn => <MovementCard key={txn.id} txn={txn} onPress={() => setMovement(txn)} />)}
+        </> : null}
       </> : null}
     </Screen>;
   }
@@ -171,15 +279,20 @@ export function CreditScreen({ ledger = false }: { ledger?: boolean }) {
     <ResourceStatus queries={queries} />
     {ready(queries) ? <>
       <KpiGrid>
-        <KpiCard featured label="Total customers" value={String(books.accounts.length)} />
-        <KpiCard label="Total outstanding" value={money(sum(books.accounts, account => account.outstanding ?? 0))} />
-        {!ledger ? <KpiCard label="Temporary outstanding" value={money(sum(books.temps, account => account.outstanding))} /> : null}
+        <KpiCard featured label="Total customers" value={String(books.accounts.length)} icon="users" />
+        <KpiCard label="Total outstanding" value={money(sum(books.accounts, account => account.outstanding ?? 0))} icon="book-open" wash="credit" />
+        {!ledger ? <KpiCard label="Temporary outstanding" value={money(sum(books.temps, account => account.outstanding))} icon="clipboard-list" wash="alert" /> : null}
       </KpiGrid>
       <Tabs value={tab} options={options(ledger ? ["customers", "movements"] : ["customers", "movements", "temporary"])} onChange={setTab} />
       <Field label="Search customers / notes" value={search} onChangeText={setSearch} />
-      {tab === "customers" ? accountRows.map(account => <RecordCard key={account.id} title={account.name} subtitle={account.phone ?? ""}
-        badge={account.virtual ? "shift book" : account.creditStatus ?? "credit"} onPress={() => setSelectedId(account.id)}>
-        <Label>{money(account.outstanding)} outstanding</Label></RecordCard>)
+      {tab === "customers" ? accountRows.map(account => {
+        const health = creditHealthOf(account.outstanding ?? 0, account.creditLimit ?? 0);
+        return <RecordCard key={account.id} title={account.name} subtitle={account.phone ?? ""}
+          badge={account.virtual ? "shift book" : creditHealthLabel(health)}
+          badgeTone={account.virtual ? undefined : creditHealthTone(health)}
+          onPress={() => { setSelectedId(account.id); setDetailTab("overview"); }}>
+          <Label>{money(account.outstanding)} outstanding</Label></RecordCard>;
+      })
         : tab === "temporary" ? books.temps.filter(person => `${person.name} ${person.phone}`.toLowerCase().includes(search.toLowerCase())).map(person => <RecordCard key={person.id}
           title={person.name} subtitle={`${person.phone} · ${person.vehicle}`} onPress={() => setTempId(person.id)}><Label>{money(person.outstanding)}</Label></RecordCard>)
           : books.movements.filter(txn => `${txn.note} ${books.accounts.find(account => account.id === txn.accountId)?.name}`.toLowerCase().includes(search.toLowerCase()))

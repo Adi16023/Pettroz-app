@@ -1,26 +1,19 @@
-import { useEffect, useState } from "react";
-import { Alert, Image, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Animated, Dimensions, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type ImageSourcePropType } from "react-native";
 import { router, usePathname } from "expo-router";
-import type { ImageSourcePropType } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import type { ComponentProps } from "react";
 import { Text } from "./typography";
 import { Icon } from "./icon";
+import { PettrozLogo } from "./pettroz-logo";
+import { brandLogoSource } from "../core/brands";
+import { scoped } from "../core/api";
+import { useResource } from "../core/query";
 import { useSession } from "../core/session";
 import { useNotifications } from "../core/notifications";
-import { roleLabel } from "../core/navigation";
+import { canVisit, modulesFor, roleLabel, type Module } from "../core/navigation";
 import { Picker } from "./index";
-import { colors, surface } from "./theme";
-
-const brandLogos: Record<string, ImageSourcePropType> = {
-  iocl: require("../../assets/brands/iocl.png"),
-  bpcl: require("../../assets/brands/bpcl.png"),
-  hpcl: require("../../assets/brands/hpcl.png"),
-  nayara: require("../../assets/brands/nayara.jpg"),
-  "jio-bp": require("../../assets/brands/jio-bp.webp"),
-  shell: require("../../assets/brands/shell.png"),
-  reliance: require("../../assets/brands/reliance.png"),
-  mrpl: require("../../assets/brands/mrpl.jpg"),
-};
+import { colors } from "./theme";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -29,40 +22,59 @@ function initials(name: string) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+const DRAWER_LINKS: { id: string; label: string; icon: ComponentProps<typeof Icon>["name"] }[] = [
+  { id: "settings", label: "Settings", icon: "settings-outline" },
+  { id: "offers", label: "Offers", icon: "ticket" },
+  { id: "exports", label: "Exports", icon: "download-outline" },
+  { id: "audit", label: "Activity log", icon: "scroll-text" },
+  { id: "support", label: "Support", icon: "life-buoy" },
+  { id: "admin-support", label: "Support", icon: "life-buoy" },
+];
+
+/** Sticky app header: official red Pettroz wordmark, notifications, profile drawer. */
 export function WorkspaceHeader() {
   const { user, outlets, outletId, setOutlet, logout } = useSession();
   const pathname = usePathname();
   const showBack = pathname === "/notifications" || pathname.startsWith("/module/");
-  const [now, setNow] = useState(() => new Date());
   const [accountOpen, setAccountOpen] = useState(false);
-  const outlet = outlets.find(item => item.id === outletId);
-  const logo = outlet?.brand ? brandLogos[outlet.brand.toLowerCase()] : undefined;
+  const slide = useRef(new Animated.Value(0)).current;
   const notifications = useNotifications();
   const notificationCount = notifications.data?.length ?? 0;
+  const drawerWidth = Math.round(Dimensions.get("window").width * 0.75);
+  const dealer = useResource<{ companyImage?: string | null }>(outletId ? scoped("/api/dealer?images=1", outletId) : null);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    if (!accountOpen) return;
+    slide.setValue(0);
+    Animated.timing(slide, {
+      toValue: 1,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [accountOpen, slide]);
 
-  const time = now.toLocaleTimeString("en-IN", {
-    hour12: false,
-    timeZone: "Asia/Kolkata",
-  });
+  function closeAccount() {
+    Animated.timing(slide, {
+      toValue: 0,
+      duration: 280,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setAccountOpen(false);
+    });
+  }
 
   function signOut() {
-    setAccountOpen(false);
-    const confirmLogout = () => {
-      if (Platform.OS === "web") {
-        if (window.confirm("Sign out?")) void logout();
-        return;
-      }
-      Alert.alert("Sign out?", "You can sign back in using your existing account.", [
-        { text: "Cancel", style: "cancel" },
-        { text: "Sign out", style: "destructive", onPress: () => { void logout(); } },
-      ]);
-    };
-    confirmLogout();
+    closeAccount();
+    if (Platform.OS === "web") {
+      if (window.confirm("Sign out?")) void logout();
+      return;
+    }
+    Alert.alert("Sign out?", "You can sign back in using your existing account.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Sign out", style: "destructive", onPress: () => { void logout(); } },
+    ]);
   }
 
   function switchOutlet(id: string) {
@@ -83,83 +95,156 @@ export function WorkspaceHeader() {
     else router.replace("/");
   }
 
+  function openModule(module: string) {
+    closeAccount();
+    router.push({ pathname: "/module/[module]", params: { module } });
+  }
+
   if (!user) return null;
+  const outlet = outlets.find(item => item.id === outletId);
   const outletOptions = outlets.map(item => ({
     value: item.id,
     label: item.city ? `${item.name} · ${item.city}` : item.name,
   }));
+  const companyImage = dealer.data?.companyImage?.trim() || null;
+  const outletLogo = companyImage
+    ? { uri: companyImage }
+    : brandLogoSource(outlet?.brand);
+  const allowed = new Set(modulesFor(user).map(item => item.id));
+  const drawerLinks = DRAWER_LINKS.filter(link => {
+    if (link.id === "support" && allowed.has("admin-support")) return false;
+    return canVisit(user, link.id);
+  });
+
+  const translateX = slide.interpolate({ inputRange: [0, 1], outputRange: [drawerWidth, 0] });
+  const scrimOpacity = slide.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
 
   return <>
-    <View style={s.header}>
-      <View style={s.headerStart}>
+    <View style={s.shell}>
+      <View style={s.row}>
         {showBack ? <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={goBack}
-          hitSlop={8} style={({ pressed }) => [s.backButton, pressed && { opacity: 0.7 }]}>
-          <Icon name="chevron-back" size={22} color={colors.ink} />
-        </Pressable> : outlet ? logo ? <Image source={logo} style={s.logo} resizeMode="contain" accessibilityLabel={`${outlet.name} logo`} />
-          : <View style={s.logoFallback}><Icon name="business-outline" size={20} color={colors.primary} /></View> : null}
-        {outlet ?
-        <View style={s.outlet}>
-          {outlets.length > 1
-            ? <Picker compact label="Choose outlet" value={outletId} options={outletOptions} onChange={switchOutlet} />
-            : <Text numberOfLines={1} style={s.outletName}>{outlet.name}</Text>}
-          {outlets.length === 1 && outlet.city ? <Text numberOfLines={1} style={s.city}>{outlet.city}</Text> : null}
-        </View> : <Text numberOfLines={1} style={[s.outletName, s.noOutlet]}>{roleLabel(user.role)}</Text>}
-      </View>
+          hitSlop={8} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.7 }]}>
+          <Icon name="chevron-back" size={22} color={colors.secondary} />
+        </Pressable> : <View style={s.brand} accessibilityRole="header">
+          <PettrozLogo height={28} />
+        </View>}
 
-      <View style={s.clock}>
-        <Text style={s.clockTime}>{time}</Text>
-      </View>
-
-      {outletId ? <Pressable accessibilityRole="button"
-        accessibilityLabel={notificationCount ? `Notifications, ${notificationCount} active` : "Notifications"}
-        onPress={() => router.push("/notifications")} hitSlop={8}
-        style={({ pressed }) => [s.bellButton, pressed && { opacity: 0.7 }]}>
-        <Icon name="notifications-outline" size={22} color={colors.ink} />
-        {notificationCount > 0 ? <View style={s.notificationBadge}>
-          <Text style={s.notificationBadgeText}>{notificationCount > 99 ? "99+" : notificationCount}</Text>
-        </View> : null}
-      </Pressable> : null}
-
-      <Pressable accessibilityRole="button" accessibilityLabel="Profile and account options"
-        accessibilityState={{ expanded: accountOpen }} onPress={() => setAccountOpen(true)}
-        hitSlop={8} style={({ pressed }) => [s.avatarButton, pressed && { opacity: 0.7 }]}>
-        <View style={s.avatar}><Text style={s.avatarText}>{initials(user.name)}</Text></View>
-      </Pressable>
-    </View>
-
-    <Modal visible={accountOpen} transparent animationType="fade" onRequestClose={() => setAccountOpen(false)}>
-      <View style={s.modal}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close profile" style={s.scrim} onPress={() => setAccountOpen(false)} />
-        <View style={s.sheet}>
-          <View style={s.profile}>
-            <View style={[s.avatar, s.largeAvatar]}><Text style={s.largeAvatarText}>{initials(user.name)}</Text></View>
-            <View style={s.profileText}>
-              <Text numberOfLines={1} style={s.name}>{user.name}</Text>
-              <Text numberOfLines={1} style={s.designation}>{user.designation || roleLabel(user.role)}</Text>
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close profile" onPress={() => setAccountOpen(false)} hitSlop={8}>
-              <Icon name="close" size={22} color={colors.muted} />
-            </Pressable>
-          </View>
-          <View style={s.details}>
-            {user.email ? <ProfileDetail label="Email" value={user.email} icon="mail-outline" /> : null}
-            {user.phone ? <ProfileDetail label="Phone" value={user.phone} icon="call-outline" /> : null}
-            <ProfileDetail label="Role" value={roleLabel(user.role)} icon="person-outline" />
-            {user.staffType ? <ProfileDetail label="Staff type" value={user.staffType.replace(/_/g, " ")} icon="briefcase-outline" /> : null}
-          </View>
-          <Pressable accessibilityRole="button" onPress={signOut} style={({ pressed }) => [s.signOut, pressed && { opacity: 0.75 }]}>
-            <Icon name="log-out-outline" size={20} color={colors.danger} />
-            <Text style={s.signOutText}>Log out</Text>
+        <View style={s.actions}>
+          {outletId ? <Pressable accessibilityRole="button"
+            accessibilityLabel={notificationCount ? `Notifications, ${notificationCount} active` : "Notifications"}
+            onPress={() => router.push("/notifications")}
+            style={({ pressed }) => [s.bellButton, pressed && { opacity: 0.7 }]}>
+            <Icon name="notifications-outline" size={20} color={colors.secondary} />
+            {notificationCount > 0 ? <View style={s.dot} /> : null}
+          </Pressable> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="Profile and account options"
+            accessibilityState={{ expanded: accountOpen }} onPress={() => setAccountOpen(true)}
+            style={({ pressed }) => [s.avatarButton, pressed && { opacity: 0.7 }]}>
+            <Text style={s.avatarText}>{initials(user.name)}</Text>
           </Pressable>
         </View>
       </View>
+    </View>
+
+    <Modal
+      visible={accountOpen}
+      transparent
+      animationType="none"
+      presentationStyle="overFullScreen"
+      statusBarTranslucent
+      onRequestClose={closeAccount}
+    >
+      <SafeAreaProvider>
+        <View style={s.modal}>
+          <Animated.View style={[StyleSheet.absoluteFill, s.scrimFade, { opacity: scrimOpacity }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close profile" style={s.scrim} onPress={closeAccount} />
+          </Animated.View>
+          <Animated.View
+            style={[
+              s.drawer,
+              { width: drawerWidth, transform: [{ translateX }] },
+            ]}
+          >
+            <SafeAreaView edges={["top", "bottom"]} style={s.drawerInner}>
+              <View style={s.profile}>
+                <View style={s.largeAvatar}><Text style={s.largeAvatarText}>{initials(user.name)}</Text></View>
+                <View style={s.profileText}>
+                  <Text numberOfLines={1} style={s.name}>{user.name}</Text>
+                  <Text numberOfLines={1} style={s.designation}>{user.designation || roleLabel(user.role)}</Text>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close profile" onPress={closeAccount} hitSlop={8}>
+                  <Icon name="close" size={22} color={colors.muted} />
+                </Pressable>
+              </View>
+
+              <ScrollView
+                style={s.drawerScroll}
+                contentContainerStyle={s.drawerContent}
+                contentInsetAdjustmentBehavior="never"
+                automaticallyAdjustContentInsets={false}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                {outlet && outlets.length > 1 ? <View style={s.outletRow}>
+                  <OutletMark source={outletLogo} />
+                  <View style={s.outletPicker}>
+                    <Text style={s.detailLabel}>Outlet</Text>
+                    <Picker label="Choose outlet" value={outletId} options={outletOptions} onChange={id => { switchOutlet(id); closeAccount(); }} />
+                  </View>
+                </View> : outlet ? <ProfileDetail
+                  label="Outlet"
+                  value={outlet.city ? `${outlet.name} · ${outlet.city}` : outlet.name}
+                  logo={outletLogo}
+                  icon="map-pin"
+                /> : null}
+
+                <View style={s.details}>
+                  {user.email ? <ProfileDetail label="Email" value={user.email} icon="mail-outline" /> : null}
+                  {user.phone ? <ProfileDetail label="Phone" value={user.phone} icon="call-outline" /> : null}
+                  <ProfileDetail label="Role" value={roleLabel(user.role)} icon="users" />
+                  {user.staffType ? <ProfileDetail label="Staff type" value={user.staffType.replace(/_/g, " ")} icon="briefcase-outline" /> : null}
+                </View>
+
+                {drawerLinks.length ? <View style={s.menu}>
+                  {drawerLinks.map(link => <DrawerLink key={link.id} module={link} onPress={() => openModule(link.id)} />)}
+                </View> : null}
+              </ScrollView>
+
+              <Pressable accessibilityRole="button" onPress={signOut} style={({ pressed }) => [s.signOut, pressed && { opacity: 0.75 }]}>
+                <Icon name="log-out-outline" size={20} color={colors.danger} />
+                <Text style={s.signOutText}>Log out</Text>
+              </Pressable>
+            </SafeAreaView>
+          </Animated.View>
+        </View>
+      </SafeAreaProvider>
     </Modal>
   </>;
 }
 
-function ProfileDetail({ label, value, icon }: { label: string; value: string; icon: ComponentProps<typeof Icon>["name"] }) {
+function DrawerLink({ module, onPress }: { module: Pick<Module, "id" | "label"> & { icon: ComponentProps<typeof Icon>["name"] }; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [s.menuItem, pressed && { opacity: 0.7 }]}>
+    <View style={s.menuIcon}><Icon name={module.icon} size={20} color={colors.primary} /></View>
+    <Text style={s.menuLabel}>{module.label}</Text>
+    <Icon name="chevron-forward" size={18} color={colors.muted} />
+  </Pressable>;
+}
+
+function OutletMark({ source }: { source: ImageSourcePropType | null }) {
+  if (!source) {
+    return <View style={s.outletMarkFallback}><Icon name="map-pin" size={16} color={colors.muted} /></View>;
+  }
+  return <Image source={source} style={s.outletMark} resizeMode="contain" accessibilityLabel="Outlet logo" />;
+}
+
+function ProfileDetail({ label, value, icon, logo }: {
+  label: string;
+  value: string;
+  icon: ComponentProps<typeof Icon>["name"];
+  logo?: ImageSourcePropType | null;
+}) {
   return <View style={s.detail}>
-    <Icon name={icon} size={18} color={colors.muted} />
+    {logo !== undefined ? <OutletMark source={logo} /> : <Icon name={icon} size={18} color={colors.muted} />}
     <View style={s.detailText}>
       <Text style={s.detailLabel}>{label}</Text>
       <Text selectable style={s.detailValue}>{value}</Text>
@@ -168,37 +253,69 @@ function ProfileDetail({ label, value, icon }: { label: string; value: string; i
 }
 
 const s = StyleSheet.create({
-  header: { minHeight: 64, flexDirection: "row", paddingHorizontal: 16, paddingVertical: 8, gap: 12, alignItems: "center", backgroundColor: "#FFFFFF", borderBottomWidth: 1, borderColor: colors.border },
-  headerStart: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 },
-  backButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-  logo: { width: 42, height: 42 },
-  logoFallback: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primaryLight, justifyContent: "center", alignItems: "center" },
-  outlet: { flex: 1, minWidth: 0 },
-  outletName: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  city: { marginTop: 1, color: colors.muted, fontSize: 12 },
-  noOutlet: { flex: 1 },
-  clock: { alignItems: "flex-end", gap: 1 },
-  clockTime: { fontSize: 14, fontWeight: "600", color: colors.ink, fontVariant: ["tabular-nums"] },
-  bellButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-  notificationBadge: { position: "absolute", top: 0, right: 0, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.danger, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#FFFFFF" },
-  notificationBadgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
-  avatarButton: { alignItems: "center", padding: 3 },
-  avatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
-  avatarText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
-  modal: { flex: 1, justifyContent: "flex-end", backgroundColor: "#1a1c2966" },
-  scrim: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: { ...surface, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, padding: 24, paddingBottom: 36, gap: 20 },
+  shell: {
+    backgroundColor: colors.background,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 8,
+  },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 44 },
+  brand: { flexShrink: 1, justifyContent: "center" },
+  actions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  bellButton: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface,
+    alignItems: "center", justifyContent: "center",
+  },
+  dot: {
+    position: "absolute", top: 8, right: 9, width: 8, height: 8, borderRadius: 4,
+    backgroundColor: colors.danger, borderWidth: 1.5, borderColor: colors.surface,
+  },
+  avatarButton: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: "#dbeafe",
+    alignItems: "center", justifyContent: "center",
+  },
+  avatarText: { color: colors.secondary, fontSize: 13, fontWeight: "700" },
+  modal: { flex: 1 },
+  scrimFade: { backgroundColor: "#1a1c2966" },
+  scrim: { flex: 1 },
+  drawer: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.surface,
+    shadowColor: "#000",
+    shadowOffset: { width: -8, height: 0 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 16,
+  },
+  drawerInner: { flex: 1, paddingHorizontal: 16, paddingTop: 8, gap: 12 },
+  drawerScroll: { flex: 1 },
+  drawerContent: { gap: 16, paddingBottom: 8 },
   profile: { flexDirection: "row", alignItems: "center", gap: 12 },
-  largeAvatar: { width: 52, height: 52, borderRadius: 26 },
-  largeAvatarText: { color: "#FFFFFF", fontSize: 18, fontWeight: "600" },
+  largeAvatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: "#dbeafe", alignItems: "center", justifyContent: "center" },
+  largeAvatarText: { color: colors.secondary, fontSize: 18, fontWeight: "700" },
   profileText: { flex: 1, minWidth: 0, gap: 3 },
   name: { color: colors.ink, fontSize: 16, fontWeight: "600" },
   designation: { color: colors.muted, fontSize: 13 },
+  outletRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  outletPicker: { flex: 1, gap: 6 },
+  outletMark: { width: 36, height: 36, borderRadius: 8, backgroundColor: colors.subtle },
+  outletMarkFallback: {
+    width: 36, height: 36, borderRadius: 8, backgroundColor: colors.subtle,
+    alignItems: "center", justifyContent: "center",
+  },
   details: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 8 },
   detail: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
   detailText: { flex: 1, gap: 2 },
   detailLabel: { color: colors.muted, fontSize: 12 },
   detailValue: { color: colors.ink, fontSize: 14 },
+  menu: { gap: 2 },
+  menuItem: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
+  menuIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.primaryLight, alignItems: "center", justifyContent: "center" },
+  menuLabel: { flex: 1, fontSize: 15, fontWeight: "500", color: colors.ink },
   signOut: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderRadius: 10, backgroundColor: colors.dangerLight },
   signOutText: { color: colors.danger, fontSize: 15, fontWeight: "600" },
 });

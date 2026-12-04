@@ -9,9 +9,23 @@ export interface StockDip {
   status?: string; shiftLabel?: string;
 }
 const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Tank stock is KL. Liquid figures are litres when |amount| ≥ 1000 (legacy mis-saves), otherwise KL. */
 export function stockKl(value?: number | null) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.abs(n) < 1000 ? n : n / 1000 : 0;
+}
+/** Alias matching web `storedKl` — product name is unused; kept for call-site parity. */
+export function storedKl(_name: string | null | undefined, amount: number | null | undefined) {
+  return stockKl(amount);
+}
+/** Fuel purchase / sale line qty entered as litres → KL for tank books. */
+export function litresAsKl(litres: number | null | undefined) {
+  const value = Number(litres);
+  if (!Number.isFinite(value)) return 0;
+  return value / 1000;
+}
+export function klAsLitres(kl: number | null | undefined) {
+  return round2(stockKl(kl) * 1000);
 }
 function bucket(name?: string | null): Bucket {
   const text = (name ?? "").toLowerCase();
