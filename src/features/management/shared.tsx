@@ -81,14 +81,14 @@ export function validateFields(draft: RecordData, fields: FormField[]): RecordDa
 
 export function Editor({ title, initial, fields, onSave, onClose, busy, error, children }: {
   title: string; initial: RecordData; fields: FormField[]; onSave: (draft: RecordData) => Promise<void>;
-  onClose: () => void; busy: boolean; error?: string | null; children?: React.ReactNode;
+  onClose?: () => void; busy: boolean; error?: string | null; children?: React.ReactNode;
 }) {
   const [draft, setDraft] = useState(initial);
   const [validation, setValidation] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const saving = busy || submitting;
-  const leave = useEditorBack(dirty, saving, onClose);
+  const leave = useEditorBack(dirty, saving, onClose ?? (() => undefined));
   async function submit() {
     if (saving) return;
     setValidation(null);
@@ -97,7 +97,7 @@ export function Editor({ title, initial, fields, onSave, onClose, busy, error, c
     catch (failure) { setValidation(messageOf(failure)); }
     finally { setSubmitting(false); }
   }
-  return <Screen title={title} action={<Button title="Cancel" variant="secondary" disabled={saving} onPress={leave} />}>
+  return <Screen title={title} action={onClose ? <Button title="Cancel" variant="secondary" disabled={saving} onPress={leave} /> : undefined}>
     <ErrorNotice message={validation || error} />
     <Section><FormFields fields={fields} draft={draft} change={(key, value) => setDraft(prev => ({ ...prev, [key]: value }))} />{children}</Section>
     <Button title="Save changes" busy={saving} onPress={() => { void submit(); }} />

@@ -41,7 +41,8 @@
     "vitest": "^5.1.0"
   },
   "scripts": {
-    "start": "expo start --go --tunnel ngrok",
+    "start": "expo start --go",
+    "start-tunnel": "expo start --go --tunnel ngrok",
     "dev": "expo start --dev-client",
     "android": "expo start --go --android",
     "ios": "expo start --go --ios",

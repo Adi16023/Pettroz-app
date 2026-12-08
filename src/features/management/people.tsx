@@ -305,15 +305,31 @@ export function AdminUsersScreen() {
         field("email", "Email", { kind: "email" }), field("password", "Initial password", { kind: "password", required: true }),
         field("role", "Account role", { options: [{ value: "owner", label: "Dealer" }, { value: "attendance", label: "Attendance" }] }),
         field("outletId", "Outlet", { options: [{ label: "Choose an outlet", value: "" }, ...outlets.map(o => ({ value: o.id, label: o.name }))], required: true, hidden: d => d.role === "attendance" }),
+        field("businessType", "Business type", { required: true, hidden: d => d.role !== "attendance" }),
+        field("businessName", "Business name", { required: true, hidden: d => d.role !== "attendance" }),
+        field("officeAddress", "Office address", { required: true, kind: "multiline", hidden: d => d.role !== "attendance" }),
       ],
-      defaults: { name: "", phone: "", email: "", password: "", role: "owner", outletId: "" },
-      rowSubtitle: row => `${text(row.role)} · ${text(row.phone)} · ${(row.outletNames as string[] ?? []).join(", ") || "No outlet"}`,
+      defaults: { name: "", phone: "", email: "", password: "", role: "owner", outletId: "", businessType: "", businessName: "", officeAddress: "" },
+      rowSubtitle: row => `${text(row.role)} · ${text(row.phone)} · ${text(row.businessName) || (row.outletNames as string[] ?? []).join(", ") || "No business"}`,
       badge: row => row.active === false ? "Inactive" : "Active",
       canCreate: true,
-      detail: row => ({ Name: row.name, Role: row.role, Mobile: row.phone, Email: row.email, Outlets: row.outletNames, Active: row.active !== false, Designation: row.designation }),
+      detail: row => ({
+        Name: row.name, Role: row.role, Mobile: row.phone, Email: row.email,
+        "Business type": row.businessType, "Business name": row.businessName, "Office address": row.officeAddress,
+        Outlets: row.outletNames, Active: row.active !== false, Designation: row.designation,
+      }),
       save: (draft, _original, write) => {
         if (text(draft.password).length < 4) throw new Error("Password must be at least 4 characters.");
-        return write.save("/api/admin/users", { ...draft, ...(draft.role === "attendance" ? { outletId: undefined } : {}) });
+        if (draft.role === "attendance") {
+          if (!text(draft.businessType)) throw new Error("Business type is required.");
+          if (!text(draft.businessName)) throw new Error("Business name is required.");
+          if (!text(draft.officeAddress)) throw new Error("Office address is required.");
+          return write.save("/api/admin/users", {
+            name: draft.name, phone: draft.phone, email: draft.email, password: draft.password, role: "attendance",
+            businessType: text(draft.businessType), businessName: text(draft.businessName), officeAddress: text(draft.officeAddress),
+          });
+        }
+        return write.save("/api/admin/users", { ...draft, businessType: undefined, businessName: undefined, officeAddress: undefined });
       },
     }} />;
 }

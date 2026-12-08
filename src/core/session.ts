@@ -16,6 +16,7 @@ interface Session {
   logout: (reason?: string) => Promise<void>;
   finishLandingSplash: () => void;
   setOutlet: (id: string) => void;
+  refreshIdentity: () => Promise<void>;
 }
 let attempt = 0;
 const userSchema = z.object({
@@ -28,6 +29,10 @@ const userSchema = z.object({
   permissionGrants: z.array(z.string()).default([]),
   permissionRevokes: z.array(z.string()).default([]),
   managerCanAssign: z.boolean().optional(),
+  dealerId: z.string().nullable().optional(),
+  businessType: z.string().nullable().optional(),
+  businessName: z.string().nullable().optional(),
+  officeAddress: z.string().nullable().optional(),
 });
 const outletsSchema = z.array(z.object({
   id: z.string(), name: z.string(), code: z.string(), brand: z.string().nullable().optional(), city: z.string().nullable().optional(),
@@ -99,5 +104,15 @@ export const useSession = create<Session>((set, get) => ({
     set({ outletId: id });
     const userId = get().user?.id;
     if (userId) void warmDesk(userId, id);
+  },
+  refreshIdentity: async () => {
+    const token = get().token;
+    if (!token) return;
+    const { user, outlets } = await loadIdentity(token);
+    const previous = get().outletId;
+    const outletId = outlets.some(item => item.id === previous) ? previous : (outlets[0]?.id ?? "");
+    clearPrivateCache();
+    set({ user, outlets, outletId });
+    if (outletId) void warmDesk(user.id, outletId);
   },
 }));

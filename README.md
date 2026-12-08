@@ -99,8 +99,9 @@ No signed binaries or store submissions are included.
 
 Existing backend constraints are exposed rather than hidden:
 
-- Standalone attendance logins currently receive no authorized outlets, just as
-  on the web. They show an explanation and Support instead of fabricated records.
+- Attendance business tenants require business type, business name and office
+  address (set at admin create and editable in Attendance settings). They operate
+  under their business workspace, not bunk/outlet setup.
 - The backend strips shift-type configuration; those settings cannot be
   reliably edited until the backend supports persistence.
 - Reopening an approved shift cannot clear its approval stamp through the current

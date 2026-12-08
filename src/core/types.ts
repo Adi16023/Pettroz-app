@@ -12,6 +12,10 @@ export interface User {
   permissionGrants: string[];
   permissionRevokes: string[];
   managerCanAssign?: boolean;
+  dealerId?: string | null;
+  businessType?: string | null;
+  businessName?: string | null;
+  officeAddress?: string | null;
 }
 export interface Outlet { id: string; name: string; code: string; brand?: string | null; city?: string | null }
 export interface ApiRecord { [key: string]: unknown }
