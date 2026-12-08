@@ -3,13 +3,15 @@ import { api, messageOf, scoped } from "../../core/api";
 import { useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { Button, Detail, ErrorNotice, Label, Loading, RecordCard, Screen, Section, Tabs } from "../../ui";
-import { confirmAction, Editor, field, object, options, text, type RecordData } from "./shared";
+import { BUSINESS_TYPE_OPTIONS, resolveBusinessType, splitBusinessType } from "../../core/business-types";
+import { confirmAction, Editor, field, object, options, text, type FormField, type RecordData } from "./shared";
 import { POLICY_GROUPS, readPolicy, patchPolicy, SALARY_COMPONENTS, LEAVE_TYPES, type PolicyGroup } from "./policy-model";
 import { StaffScreen } from "./people";
 import { PolicyLogo } from "./files";
 
-const BUSINESS_FIELDS = [
-  field("businessType", "Business type", { required: true }),
+const BUSINESS_FIELDS: FormField[] = [
+  field("businessType", "Business type", { required: true, options: BUSINESS_TYPE_OPTIONS }),
+  field("businessTypeOther", "Specify business type", { required: true, hidden: d => text(d.businessType) !== "Others" }),
   field("businessName", "Business name", { required: true }),
   field("officeAddress", "Office address", { required: true, kind: "multiline" }),
 ];
@@ -50,9 +52,12 @@ export function AttendancePolicies({ onFormOpenChange, forceBusinessProfile = fa
     setNotice(`${group.title} saved.`);
   }
   async function saveBusinessProfile(draft: RecordData) {
-    const businessType = text(draft.businessType).trim();
+    const selected = text(draft.businessType).trim();
+    const businessType = resolveBusinessType(selected, text(draft.businessTypeOther));
     const businessName = text(draft.businessName).trim();
     const officeAddress = text(draft.officeAddress).trim();
+    if (!selected) throw new Error("Business type is required.");
+    if (selected === "Others" && !text(draft.businessTypeOther).trim()) throw new Error("Enter the business type for Others.");
     if (!businessType || !businessName || !officeAddress) throw new Error("Business type, business name and office address are required.");
     await write.save("/api/dealer", { ...(outletId ? { outletId } : {}), businessType, businessName, officeAddress }, "PATCH");
     await refreshIdentity();
@@ -63,13 +68,17 @@ export function AttendancePolicies({ onFormOpenChange, forceBusinessProfile = fa
     if (directoryForm) confirmAction("Discard user changes?", "Unsaved employee changes will be lost.", () => setDirectory(false));
     else setDirectory(false);
   }} /></Section><StaffScreen onFormOpenChange={reportDirectory} /></>;
-  if (businessOpen) return <Editor title="Business profile" initial={{
-    businessType: text(user?.businessType || query.data?.businessType),
-    businessName: text(user?.businessName || query.data?.businessName),
-    officeAddress: text(user?.officeAddress || query.data?.officeAddress),
-  }} fields={BUSINESS_FIELDS} busy={write.busy} error={write.error}
-    onClose={forceBusinessProfile ? undefined : () => setBusinessOpen(false)}
-    onSave={async draft => { await saveBusinessProfile(draft); }} />;
+  if (businessOpen) {
+    const storedType = splitBusinessType(text(user?.businessType || query.data?.businessType));
+    return <Editor title="Business profile" initial={{
+      businessType: storedType.selected,
+      businessTypeOther: storedType.custom,
+      businessName: text(user?.businessName || query.data?.businessName),
+      officeAddress: text(user?.officeAddress || query.data?.officeAddress),
+    }} fields={BUSINESS_FIELDS} busy={write.busy} error={write.error}
+      onClose={forceBusinessProfile ? undefined : () => setBusinessOpen(false)}
+      onSave={async draft => { await saveBusinessProfile(draft); }} />;
+  }
   if (editing) return <Editor title={editing.group.title} initial={editing.initial} fields={editing.group.controls} busy={write.busy} error={write.error}
     onClose={() => setEditing(null)} onSave={async draft => { await saveGroup(editing.group, draft); setEditing(null); }} />;
   return <Screen title="Attendance settings" refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); void people.refetch(); }}>

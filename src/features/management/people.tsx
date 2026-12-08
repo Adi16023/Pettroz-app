@@ -2,6 +2,7 @@ import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { api, messageOf, scoped } from "../../core/api";
+import { BUSINESS_TYPE_OPTIONS, resolveBusinessType } from "../../core/business-types";
 import { useResource } from "../../core/query";
 import { useSession } from "../../core/session";
 import { dateLabel, money, required, today } from "../../core/format";
@@ -305,11 +306,12 @@ export function AdminUsersScreen() {
         field("email", "Email", { kind: "email" }), field("password", "Initial password", { kind: "password", required: true }),
         field("role", "Account role", { options: [{ value: "owner", label: "Dealer" }, { value: "attendance", label: "Attendance" }] }),
         field("outletId", "Outlet", { options: [{ label: "Choose an outlet", value: "" }, ...outlets.map(o => ({ value: o.id, label: o.name }))], required: true, hidden: d => d.role === "attendance" }),
-        field("businessType", "Business type", { required: true, hidden: d => d.role !== "attendance" }),
+        field("businessType", "Business type", { required: true, hidden: d => d.role !== "attendance", options: BUSINESS_TYPE_OPTIONS }),
+        field("businessTypeOther", "Specify business type", { required: true, hidden: d => d.role !== "attendance" || text(d.businessType) !== "Others" }),
         field("businessName", "Business name", { required: true, hidden: d => d.role !== "attendance" }),
         field("officeAddress", "Office address", { required: true, kind: "multiline", hidden: d => d.role !== "attendance" }),
       ],
-      defaults: { name: "", phone: "", email: "", password: "", role: "owner", outletId: "", businessType: "", businessName: "", officeAddress: "" },
+      defaults: { name: "", phone: "", email: "", password: "", role: "owner", outletId: "", businessType: "", businessTypeOther: "", businessName: "", officeAddress: "" },
       rowSubtitle: row => `${text(row.role)} · ${text(row.phone)} · ${text(row.businessName) || (row.outletNames as string[] ?? []).join(", ") || "No business"}`,
       badge: row => row.active === false ? "Inactive" : "Active",
       canCreate: true,
@@ -321,15 +323,17 @@ export function AdminUsersScreen() {
       save: (draft, _original, write) => {
         if (text(draft.password).length < 4) throw new Error("Password must be at least 4 characters.");
         if (draft.role === "attendance") {
+          const businessType = resolveBusinessType(text(draft.businessType), text(draft.businessTypeOther));
           if (!text(draft.businessType)) throw new Error("Business type is required.");
+          if (text(draft.businessType) === "Others" && !text(draft.businessTypeOther).trim()) throw new Error("Enter the business type for Others.");
           if (!text(draft.businessName)) throw new Error("Business name is required.");
           if (!text(draft.officeAddress)) throw new Error("Office address is required.");
           return write.save("/api/admin/users", {
             name: draft.name, phone: draft.phone, email: draft.email, password: draft.password, role: "attendance",
-            businessType: text(draft.businessType), businessName: text(draft.businessName), officeAddress: text(draft.officeAddress),
+            businessType, businessName: text(draft.businessName), officeAddress: text(draft.officeAddress),
           });
         }
-        return write.save("/api/admin/users", { ...draft, businessType: undefined, businessName: undefined, officeAddress: undefined });
+        return write.save("/api/admin/users", { ...draft, businessType: undefined, businessTypeOther: undefined, businessName: undefined, officeAddress: undefined });
       },
     }} />;
 }
