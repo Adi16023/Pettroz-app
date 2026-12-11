@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useResource, useWrite } from "../../core/query";
 import { required } from "../../core/format";
-import { Button, Detail, Empty, Field, RecordCard, Row, Screen, Section } from "../../ui";
+import { Button, DeskCard, DeskRow, DeskSearch, Empty, FilterChips, InfoRows, Screen } from "../../ui";
 import { type Bank, type Draft, type FormField, type Vendor, DeleteAction, Form, ResourceStatus, ready, useFinance, useLocalBack } from "./shared";
 
 export function DirectoryScreen({ banking = false, onBack }: { banking?: boolean; onBack?: () => void }) {
@@ -10,6 +10,7 @@ export function DirectoryScreen({ banking = false, onBack }: { banking?: boolean
   const resource = useResource<(Bank | Vendor)[]>(path(route));
   const write = useWrite();
   const [search, setSearch] = useState("");
+  const [service, setService] = useState("all");
   const [selected, setSelected] = useState<Bank | Vendor | null>(null);
   const [editing, setEditing] = useState<Draft | null>(null);
   useLocalBack(!editing ? selected ? () => setSelected(null) : onBack ?? null : null);
@@ -31,23 +32,30 @@ export function DirectoryScreen({ banking = false, onBack }: { banking?: boolean
       await write.save(`${route}${selected ? `/${selected.id}` : ""}`, body, selected ? "PATCH" : "POST");
       setEditing(null); setSelected(null);
     }} />;
-  if (selected) return <Screen title={titleOf(selected)} action={<Button title="Back" variant="secondary" onPress={() => setSelected(null)} />}>
-    <Section><Detail data={banking ? {
-      bank: (selected as Bank).bankName, accountNumber: (selected as Bank).accountNumber,
-      holder: (selected as Bank).holderName, accountType: (selected as Bank).accountType, ifsc: (selected as Bank).ifsc,
-    } : { name: (selected as Vendor).name, phone: (selected as Vendor).phone, serviceType: (selected as Vendor).serviceType, address: (selected as Vendor).address }} /></Section>
+  if (selected) return <Screen title={titleOf(selected)}>
+    <DeskCard><InfoRows rows={banking ? [
+      { label: "Bank", value: (selected as Bank).bankName }, { label: "Account number", value: (selected as Bank).accountNumber },
+      { label: "Holder", value: (selected as Bank).holderName }, { label: "Account type", value: (selected as Bank).accountType },
+      { label: "IFSC", value: (selected as Bank).ifsc },
+    ] : [
+      { label: "Name", value: (selected as Vendor).name }, { label: "Phone", value: (selected as Vendor).phone },
+      { label: "Service", value: (selected as Vendor).serviceType }, { label: "Address", value: (selected as Vendor).address },
+    ]} /></DeskCard>
     {dealer ? <Button title="Edit" onPress={() => setEditing(Object.fromEntries(fields.map(field => [field.key, String((selected as unknown as Draft)[field.key] ?? "")])))} /> : null}
     {dealer && banking ? <DeleteAction title="Remove bank account" description="Remove this bank account from future account choices. Existing banking document references are retained."
       busy={write.busy} onDelete={async () => { await write.save(`/api/bank-accounts/${selected.id}`, undefined, "DELETE"); setSelected(null); }} /> : null}
   </Screen>;
-  const rows = (resource.data ?? []).filter(item => Object.values(item).join(" ").toLowerCase().includes(search.toLowerCase()));
+  const services = [...new Set((resource.data ?? []).flatMap(item => "serviceType" in item && item.serviceType ? [item.serviceType] : []))];
+  const rows = (resource.data ?? []).filter(item => Object.values(item).join(" ").toLowerCase().includes(search.toLowerCase())
+    && (banking || service === "all" || ("serviceType" in item && item.serviceType === service)));
   return <Screen title={banking ? "Bank accounts" : "Vendors"} refreshing={resource.isFetching} onRefresh={() => { void resource.refetch(); }}
-    action={<Row>{onBack ? <Button title="Back" variant="secondary" onPress={onBack} /> : null}
-      {dealer ? <Button title="Add" onPress={() => { setSelected(null); setEditing(Object.fromEntries(fields.map(field => [field.key, ""]))); }} /> : null}</Row>}>
-    <Field label="Search" value={search} onChangeText={setSearch} />
+    action={dealer ? <Button title="Add" onPress={() => { setSelected(null); setEditing(Object.fromEntries(fields.map(field => [field.key, ""]))); }} /> : undefined}>
+    <DeskSearch value={search} onChangeText={setSearch} placeholder={banking ? "Search bank or account" : "Search vendors"} />
+    {!banking && services.length ? <FilterChips value={service} onChange={setService} options={[{ value: "all", label: "All services" }, ...services.map(value => ({ value, label: value }))]} /> : null}
     <ResourceStatus queries={[resource]} />
-    {ready([resource]) ? <>{!rows.length ? <Empty /> : rows.map(item => <RecordCard key={item.id} title={titleOf(item)}
+    {ready([resource]) ? <>{!rows.length ? <Empty text={banking ? "No bank accounts yet." : "No vendors yet."} /> : rows.map(item => <DeskRow key={item.id} title={titleOf(item)}
       subtitle={"bankName" in item ? `${item.accountType} · ${item.accountNumber}` : `${item.serviceType} · ${item.phone}`}
+      meta={"bankName" in item ? item.holderName : item.address}
       onPress={() => setSelected(item)} />)}</> : null}
   </Screen>;
 }

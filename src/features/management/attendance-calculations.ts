@@ -1,7 +1,17 @@
+import { useEffect, useState } from "react";
 import { validDate } from "../../core/format";
 import type { RecordData } from "./shared";
 const text = (value: unknown) => value == null ? "" : String(value);
 const obj = (v: unknown): RecordData => v && typeof v === "object" && !Array.isArray(v) ? v as RecordData : {};
+export function useNowMs() {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  return nowMs;
+}
+
 export function attendanceDay(value: unknown) {
   const date = new Date(text(value));
   if (!Number.isFinite(date.getTime())) return "";

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Animated, Dimensions, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type ImageSourcePropType } from "react-native";
 import { router, usePathname } from "expo-router";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -14,6 +14,7 @@ import { useNotifications } from "../core/notifications";
 import { canVisit, modulesFor, roleLabel, type Module } from "../core/navigation";
 import { Picker } from "./index";
 import { colors } from "./theme";
+import { dismissNestedBack } from "./nested-back";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -35,9 +36,8 @@ const DRAWER_LINKS: { id: string; label: string; icon: ComponentProps<typeof Ico
 export function WorkspaceHeader() {
   const { user, outlets, outletId, setOutlet, logout } = useSession();
   const pathname = usePathname();
-  const showBack = pathname === "/notifications" || pathname.startsWith("/module/");
   const [accountOpen, setAccountOpen] = useState(false);
-  const slide = useRef(new Animated.Value(0)).current;
+  const [slide] = useState(() => new Animated.Value(0));
   const notifications = useNotifications();
   const notificationCount = notifications.data?.length ?? 0;
   const drawerWidth = Math.round(Dimensions.get("window").width * 0.75);
@@ -91,7 +91,11 @@ export function WorkspaceHeader() {
   }
 
   function goBack() {
-    if (router.canGoBack()) router.back();
+    if (dismissNestedBack()) return;
+    if (pathname === "/notifications" || pathname.startsWith("/module/")) {
+      if (router.canGoBack()) router.back();
+      else router.replace("/");
+    }
     else router.replace("/");
   }
 
@@ -101,6 +105,7 @@ export function WorkspaceHeader() {
   }
 
   if (!user) return null;
+  const hrmsMode = user.role === "attendance";
   const outlet = outlets.find(item => item.id === outletId);
   const outletOptions = outlets.map(item => ({
     value: item.id,
@@ -111,30 +116,32 @@ export function WorkspaceHeader() {
     ? { uri: companyImage }
     : brandLogoSource(outlet?.brand);
   const allowed = new Set(modulesFor(user).map(item => item.id));
-  const drawerLinks = DRAWER_LINKS.filter(link => {
+  const drawerLinks = (hrmsMode
+    ? [{ id: "support", label: "Support", icon: "life-buoy" as const }]
+    : DRAWER_LINKS
+  ).filter(link => {
+    if (hrmsMode) return true;
     if (link.id === "support" && allowed.has("admin-support")) return false;
     return canVisit(user, link.id);
   });
 
   const translateX = slide.interpolate({ inputRange: [0, 1], outputRange: [drawerWidth, 0] });
   const scrimOpacity = slide.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
+  const ink = colors.secondary;
 
   return <>
     <View style={s.shell}>
       <View style={s.row}>
-        {showBack ? <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={goBack}
-          hitSlop={8} style={({ pressed }) => [s.iconBtn, pressed && { opacity: 0.7 }]}>
-          <Icon name="chevron-back" size={22} color={colors.secondary} />
-        </Pressable> : <View style={s.brand} accessibilityRole="header">
+        <Pressable accessibilityRole="button" accessibilityLabel="Pettroz" onPress={goBack} style={s.brand}>
           <PettrozLogo height={28} />
-        </View>}
+        </Pressable>
 
         <View style={s.actions}>
-          {outletId ? <Pressable accessibilityRole="button"
+          {outletId || hrmsMode ? <Pressable accessibilityRole="button"
             accessibilityLabel={notificationCount ? `Notifications, ${notificationCount} active` : "Notifications"}
             onPress={() => router.push("/notifications")}
             style={({ pressed }) => [s.bellButton, pressed && { opacity: 0.7 }]}>
-            <Icon name="notifications-outline" size={20} color={colors.secondary} />
+            <Icon name="notifications-outline" size={20} color={ink} />
             {notificationCount > 0 ? <View style={s.dot} /> : null}
           </Pressable> : null}
           <Pressable accessibilityRole="button" accessibilityLabel="Profile and account options"

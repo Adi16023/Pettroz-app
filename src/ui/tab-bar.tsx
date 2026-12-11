@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Animated, Easing, LayoutChangeEvent, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTabBarCompact } from "../core/tab-bar";
+import { useSession } from "../core/session";
+import { useAttendanceNav } from "../features/management/attendance-nav";
 import { Icon } from "./icon";
 import { Text } from "./typography";
 import { colors, fonts } from "./theme";
+import { hrms } from "./hrms-theme";
 
 const FAB_SIZE = 56;
 /** Compact: no tile — just a 24px glyph tinted with secondary (same slot as other tabs). */
@@ -36,26 +39,31 @@ type TabBarProps = {
 /**
  * Flat white menu bar only claims layout height. Billing rises as a dome on
  * root tabs and animates down (still on the dark circle) on nested screens.
+ * Attendance role uses a Nexora-style flat bar with no billing dome.
  */
 export function AppTabBar({ state, descriptors, emitter, navigateToTab }: TabBarProps) {
   const insets = useSafeAreaInsets();
+  const role = useSession(s => s.user?.role);
+  const openAttendance = useAttendanceNav(s => s.open);
+  const showAttendanceHome = useAttendanceNav(s => s.showHome);
+  const hrmsMode = role === "attendance";
   const compact = useTabBarCompact();
   const [width, setWidth] = useState(0);
-  const progress = useRef(new Animated.Value(compact ? 1 : 0)).current;
+  const [progress] = useState(() => new Animated.Value(compact || hrmsMode ? 1 : 0));
   const bottomPad = Math.max(insets.bottom, 8);
   const barHeight = CONTENT_HEIGHT + bottomPad;
   const svgHeight = DOME_RISE + barHeight;
   const visibleRoutes = state.routes.filter(route => descriptors[route.key]?.options.href !== null);
-  const hasBilling = visibleRoutes.some(route => route.name === "billing");
+  const hasBilling = !hrmsMode && visibleRoutes.some(route => route.name === "billing");
 
   useEffect(() => {
     Animated.timing(progress, {
-      toValue: compact ? 1 : 0,
-      duration: compact ? 320 : 280,
-      easing: compact ? Easing.inOut(Easing.cubic) : Easing.out(Easing.cubic),
+      toValue: compact || hrmsMode ? 1 : 0,
+      duration: compact || hrmsMode ? 320 : 280,
+      easing: compact || hrmsMode ? Easing.inOut(Easing.cubic) : Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start();
-  }, [compact, progress]);
+  }, [compact, hrmsMode, progress]);
 
   function onLayout(event: LayoutChangeEvent) {
     setWidth(event.nativeEvent.layout.width);
@@ -63,12 +71,15 @@ export function AppTabBar({ state, descriptors, emitter, navigateToTab }: TabBar
 
   function pressTab(route: TabRoute, focused: boolean) {
     const event = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-    if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+    if (route.name === "attendance" && !hrmsMode) showAttendanceHome();
+    if (!focused && !event.defaultPrevented) {
+      if (hrmsMode && route.name === "attendance") openAttendance("records");
+      navigateToTab(route.key);
+    }
   }
 
   const domeOpacity = progress.interpolate({ inputRange: [0, 0.55, 1], outputRange: [1, 0.35, 0] });
   const flatBarOpacity = progress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [0, 0.55, 1] });
-  // Raised circle fades away; compact is just a tinted 24px bill glyph like other tabs.
   const fabSize = progress.interpolate({ inputRange: [0, 1], outputRange: [FAB_SIZE, FAB_COMPACT] });
   const fabRadius = progress.interpolate({ inputRange: [0, 1], outputRange: [FAB_SIZE / 2, FAB_COMPACT / 2] });
   const fabLift = progress.interpolate({
@@ -81,27 +92,31 @@ export function AppTabBar({ state, descriptors, emitter, navigateToTab }: TabBar
   const iconOnFabOpacity = progress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [1, 0.4, 0] });
   const iconFlatOpacity = progress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [0, 0.4, 1] });
 
+  const activeColor = colors.primary;
+  const idleColor = colors.muted;
+  const barFill = hrmsMode ? hrms.surface : "#FFFFFF";
+
   return <View
-    style={[s.wrap, { height: barHeight, paddingBottom: bottomPad }]}
+    style={[s.wrap, { height: barHeight, paddingBottom: bottomPad }, hrmsMode && s.hrmsWrap]}
     onLayout={onLayout}
     pointerEvents="box-none"
   >
     {width > 0 ? <>
-      <Animated.View
+      {!hrmsMode ? <Animated.View
         style={[s.chrome, { height: svgHeight, top: -DOME_RISE, opacity: domeOpacity }]}
         pointerEvents="none"
       >
         <Svg width={width} height={svgHeight}>
           <Path d={domeOverCirclePath(width, svgHeight, hasBilling)} fill="#FFFFFF" />
         </Svg>
-      </Animated.View>
+      </Animated.View> : null}
       <Animated.View
-        style={[s.chrome, { height: barHeight, top: 0, opacity: flatBarOpacity }]}
+        style={[s.chrome, { height: barHeight, top: 0, opacity: hrmsMode ? 1 : flatBarOpacity }]}
         pointerEvents="none"
       >
-        <View style={s.flatFill} />
+        <View style={[s.flatFill, { backgroundColor: barFill }]} />
       </Animated.View>
-    </> : <View style={[StyleSheet.absoluteFill, { backgroundColor: "#FFFFFF" }]} />}
+    </> : <View style={[StyleSheet.absoluteFill, { backgroundColor: barFill }]} />}
 
     <View style={s.row} pointerEvents="box-none">
       {visibleRoutes.map(route => {
@@ -112,7 +127,7 @@ export function AppTabBar({ state, descriptors, emitter, navigateToTab }: TabBar
           ? options.tabBarLabel
           : options.title ?? route.name;
         const onPress = () => pressTab(route, focused);
-        const color = focused ? colors.primary : colors.muted;
+        const color = focused ? activeColor : idleColor;
 
         if (route.name === "billing") {
           const flatColor = focused ? colors.primary : colors.secondary;
@@ -246,5 +261,9 @@ const s = StyleSheet.create({
   },
   labelActive: {
     color: colors.primary,
+  },
+  hrmsWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: hrms.border,
   },
 });

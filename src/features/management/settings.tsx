@@ -4,7 +4,7 @@ import { api, messageOf, scoped } from "../../core/api";
 import { useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { money, quantity } from "../../core/format";
-import { Button, Detail, Empty, ErrorNotice, Label, Loading, Screen, Section, Tabs } from "../../ui";
+import { Button, DeskCard, Empty, ErrorNotice, InfoRows, Label, Loading, Screen, Section, Tabs } from "../../ui";
 import { confirmAction, Editor, field, object, options, records, ResourceDesk, text, type FormField, type RecordData } from "./shared";
 import { StaffScreen } from "./people";
 import { equipmentLitres } from "./model";
@@ -150,9 +150,13 @@ function ShiftTypeSettings() {
   return <Screen title="Configured shift types" onRefresh={() => { void query.refetch(); }} refreshing={query.isRefetching}>
     <ErrorNotice message={query.error ? messageOf(query.error) : null} retry={() => { void query.refetch(); }} />
     <Section><Label>The current backend discards shift-type changes when saving dealer settings. Editing is unavailable here to avoid reporting an unsaved change as saved. Existing shifts keep their own times.</Label></Section>
-    {query.isLoading ? <Loading /> : types.length ? types.map((type, i) => <Section key={type.id ?? i} title={text(type.name)}>
-      <Detail data={{ Start: type.start, End: type.end, Kind: type.kind, "Break (minutes)": type.breakMin, Enabled: type.on }} />
-    </Section>) : <Empty text="No custom shift types are stored by the backend." />}
+    {query.isLoading ? <Loading /> : types.length ? types.map((type, i) => <DeskCard key={type.id ?? i} title={text(type.name)}>
+      <InfoRows rows={[
+        { label: "Start", value: text(type.start) }, { label: "End", value: text(type.end) },
+        { label: "Kind", value: text(type.kind) }, { label: "Break (minutes)", value: text(type.breakMin) },
+        { label: "Enabled", value: type.on ? "Yes" : "No" },
+      ]} />
+    </DeskCard>) : <Empty text="No custom shift types are stored by the backend." />}
   </Screen>;
 }
 
@@ -248,6 +252,9 @@ function OutletSettings({ section, onFormOpenChange }: SettingsProps & { section
     <ErrorNotice message={error ? messageOf(error) : write.error} retry={reload} />
     {success ? <Section><Label>Settings saved.</Label></Section> : null}
     {section === "preferences" ? <Section><Label muted>Preferences are saved for the dealer. Device-specific enforcement depends on the consuming application.</Label></Section> : null}
-    {outlets.isLoading || dealer.isLoading || owners.isLoading ? <Loading /> : outlet ? <Section><Detail data={Object.fromEntries(fields.map(f => [f.label, data[f.key] ?? (f.kind === "boolean" ? false : "Not set")]))} /></Section> : <Empty text="No outlet available." />}
+    {outlets.isLoading || dealer.isLoading || owners.isLoading ? <Loading /> : outlet ? <DeskCard title={title}><InfoRows rows={fields.map(f => ({
+      label: f.label,
+      value: data[f.key] == null || data[f.key] === "" ? (f.kind === "boolean" ? "No" : "Not set") : typeof data[f.key] === "boolean" ? data[f.key] ? "Yes" : "No" : String(data[f.key]),
+    }))} /></DeskCard> : <Empty text="No outlet available." />}
   </Screen>;
 }

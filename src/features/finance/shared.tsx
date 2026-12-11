@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, BackHandler } from "react-native";
+import { BackHandler } from "react-native";
 import { usePreventRemove, useNavigation } from "expo-router/react-navigation";
 import { messageOf, scoped } from "../../core/api";
 import { useLiveErrors } from "../../core/live-validation";
@@ -7,7 +7,9 @@ import { useResource } from "../../core/query";
 import { useSession } from "../../core/session";
 import type { Document, Party } from "../../core/types";
 import { dateLabel, money, today } from "../../core/format";
-import { Button, Detail, Empty, ErrorNotice, Field, Label, Loading, Picker, RecordCard, Row, Screen, Section, VehicleNumberSelect } from "../../ui";
+import { Button, DateField, DeskCard, DeskRow, Empty, ErrorNotice, Field, InfoRows, Label, Loading, Picker, Row, Screen, Section, VehicleNumberSelect } from "../../ui";
+import { registerNestedBack, useNestedBackId } from "../../ui/nested-back";
+import { confirmDiscard } from "../../ui/confirm";
 import { AttachmentLink, AttachmentPicker, uploadFinanceFile } from "./attachments";
 
 export interface FinanceDoc extends Document {
@@ -18,7 +20,7 @@ export interface FinanceDoc extends Document {
 }
 export interface Customer extends Party {
   altPhone?: string; email?: string | null; gstin?: string; customerType?: string; creditPeriodDays?: number;
-  creditStatus?: string; overdueDays?: number; vehicles?: string[];
+  creditStatus?: string; overdueDays?: number; vehicles?: string[]; photoUrl?: string | null;
 }
 export interface Vendor { id: string; name: string; phone: string; serviceType: string; address: string }
 export interface Bank { id: string; bankName: string; accountNumber: string; accountType: string; ifsc: string; holderName: string }
@@ -82,6 +84,13 @@ export function ready(queries: Resource[]) { return queries.every(query => !quer
 export function useLocalBack(onBack: (() => void) | null) {
   const current = useRef(onBack);
   useEffect(() => { current.current = onBack; }, [onBack]);
+  const active = Boolean(onBack);
+  const nestedId = useNestedBackId();
+  useEffect(() => {
+    if (!active) return;
+    const key = {};
+    return registerNestedBack(() => { current.current?.(); }, nestedId, key);
+  }, [active, nestedId]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!current.current) return false;
@@ -113,9 +122,7 @@ export function Form({ title, initial, fields, onSave, onCancel, busy, children,
   const confirm = (leave: () => void) => {
     if (working) return;
     if (!dirty) leave();
-    else Alert.alert("Discard changes?", "Your unsaved changes will be lost.", [
-      { text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: leave },
-    ]);
+    else confirmDiscard(leave, "Your unsaved changes will be lost.");
   };
   usePreventRemove(dirty || working, ({ data }) => confirm(() => navigation.dispatch(data.action)));
   useLocalBack(() => confirm(onCancel));
@@ -157,7 +164,9 @@ export function Form({ title, initial, fields, onSave, onCancel, busy, children,
         options={draft[field.key] && !field.options.some(option => option.value === draft[field.key])
           ? [{ label: draft[field.key], value: draft[field.key] }, ...field.options] : field.options} disabled={working || editLocked}
         onChange={value => setDraft(previous => ({ ...previous, [field.key]: value }))} />
-        : <Field label={field.label} value={draft[field.key] ?? ""} keyboardType={field.numeric ? "decimal-pad" : "default"}
+        : field.key === "docDate" || /date/i.test(field.key) || /YYYY-MM-DD/.test(field.label)
+          ? <DateField label={field.label.replace(/\s*\((?:optional )?YYYY-MM-DD\)/, "").replace(/\s*\(optional\)/, "")} value={draft[field.key] ?? ""} allowEmpty={/optional/i.test(field.label) || field.key === "dueDate"} onChange={value => setDraft(previous => ({ ...previous, [field.key]: value }))} />
+          : <Field label={field.label} value={draft[field.key] ?? ""} keyboardType={field.numeric ? "decimal-pad" : "default"}
           multiline={field.multiline} editable={!working && !editLocked} autoCapitalize={field.key.includes("Date") ? "none" : field.key === "vehicle" || field.key === "gstin" ? "characters" : "sentences"}
           error={live.errors[field.key]}
           onBlur={() => { if (field.check) live.touch(field.key); }}
@@ -174,34 +183,48 @@ export function Form({ title, initial, fields, onSave, onCancel, busy, children,
   </Screen>;
 }
 export function DocCard({ doc, onPress }: { doc: FinanceDoc; onPress?: () => void }) {
-  return <RecordCard title={doc.docNo || doc.partyName || doc.reference || doc.category?.replace(/_/g, " ") || doc.kind}
+  return <DeskRow title={doc.docNo || doc.partyName || doc.reference || doc.category?.replace(/_/g, " ") || doc.kind}
     subtitle={`${dateLabel(doc.docDate)} · ${doc.mode ?? "—"} · ${docParty(doc) || ""}`}
-    badge={doc.status} onPress={onPress}>
-    <Label>{money(doc.net)}</Label>{doc.note ? <Label muted>{doc.note}</Label> : null}
-  </RecordCard>;
+    amount={money(doc.net)} badge={doc.status} onPress={onPress}>
+    {doc.note ? <Label muted>{doc.note}</Label> : null}
+  </DeskRow>;
 }
 export function DocDetail({ doc, children, onBack }: { doc: FinanceDoc; children?: React.ReactNode; onBack: () => void }) {
   useLocalBack(onBack);
-  return <Screen title={doc.docNo || doc.kind.replace(/_/g, " ")} action={<Button title="Back" variant="secondary" onPress={onBack} />}>
-    <Section><Detail data={{
-      date: dateLabel(doc.docDate), party: docParty(doc), kind: doc.kind, status: doc.status,
-      amount: money(doc.amount), charges: money(doc.charges), net: money(doc.net), mode: doc.mode,
-      category: doc.category, reference: doc.reference, vehicle: doc.vehicle,
-      dueDate: doc.dueDate ? dateLabel(doc.dueDate) : undefined, frequency: doc.frequency,
-      nextDue: doc.nextDue ? dateLabel(doc.nextDue) : undefined, reimbursable: doc.reimbursable,
-      flag: doc.flag, note: doc.note,
-    }} /></Section>
-    {doc.lines.map((line, i) => <Section key={line.id ?? i} title={line.productName || line.description || `Line ${i + 1}`}>
-      <Detail data={{ quantity: line.qty, received: line.qtyReceived, rate: money(line.rate), amount: money(line.amount) }} />
-    </Section>)}
+  return <Screen title={doc.docNo || doc.kind.replace(/_/g, " ")}>
+    <DeskCard title="Details">
+      <InfoRows rows={[
+        { label: "Date", value: dateLabel(doc.docDate) }, { label: "Party", value: docParty(doc) },
+        { label: "Kind", value: doc.kind.replace(/_/g, " ") }, { label: "Status", value: doc.status },
+        { label: "Amount", value: money(doc.amount) }, { label: "Charges", value: money(doc.charges) },
+        { label: "Net", value: money(doc.net) }, { label: "Mode", value: doc.mode },
+        { label: "Category", value: doc.category?.replace(/_/g, " ") }, { label: "Reference", value: doc.reference },
+        { label: "Vehicle", value: doc.vehicle }, { label: "Due date", value: doc.dueDate ? dateLabel(doc.dueDate) : null },
+        { label: "Frequency", value: doc.frequency }, { label: "Next due", value: doc.nextDue ? dateLabel(doc.nextDue) : null },
+        { label: "Reimbursable", value: doc.reimbursable == null ? null : doc.reimbursable ? "Yes" : "No" },
+        { label: "Flag", value: doc.flag }, { label: "Note", value: doc.note },
+      ]} />
+    </DeskCard>
+    {doc.lines.map((line, i) => <DeskCard key={line.id ?? i} title={line.productName || line.description || `Line ${i + 1}`}>
+      <InfoRows rows={[
+        { label: "Quantity", value: line.qty }, { label: "Received", value: line.qtyReceived },
+        { label: "Rate", value: money(line.rate) }, { label: "Amount", value: money(line.amount) },
+      ]} />
+    </DeskCard>)}
     <AttachmentLink id={doc.attachment || doc.note?.match(/^File id:\s*(.+)$/m)?.[1]?.trim()} />
     {children}
   </Screen>;
 }
-export function DeleteAction({ busy, onDelete, title = "Delete record", description = "This permanently removes this record from the books. Stock changes remain subject to server FIFO checks." }: {
+export function DeleteAction({ busy, onDelete, title = "Delete record", description = "This permanently removes this record from the books. Stock changes remain subject to server FIFO checks.", open: openProp, onOpenChange, hideTrigger }: {
   busy: boolean; onDelete: (reason: string) => Promise<void>; title?: string; description?: string;
+  open?: boolean; onOpenChange?: (open: boolean) => void; hideTrigger?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (value: boolean) => {
+    onOpenChange?.(value);
+    if (openProp === undefined) setOpenState(value);
+  };
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   async function remove() {
@@ -209,6 +232,7 @@ export function DeleteAction({ busy, onDelete, title = "Delete record", descript
     try { await onDelete(reason.trim()); setOpen(false); }
     catch (failure) { setError(messageOf(failure)); }
   }
+  if (!open && hideTrigger) return null;
   return <Section>
     {open ? <><Label>{description}</Label>
       <Field label="Reason for deletion" value={reason} onChangeText={setReason} editable={!busy} />

@@ -45,37 +45,23 @@ export type KpiWash = keyof typeof WASH;
 export function KpiGrid({ children }: { children: React.ReactNode }) {
   return <View style={s.kpiGrid}>{children}</View>;
 }
-export function KpiCard({ label, value, hint, icon, wash, featured, trend, span }: {
+export function KpiCard({ label, value, hint, icon, wash, trend, span, valueColor }: {
   label: string; value: string; hint?: string; icon?: IconName; wash?: KpiWash; featured?: boolean;
+  valueColor?: string;
   trend?: { tone: StampTone; label: string };
   /** `half` = two equal cards on a row; default icon cards share a row in equal thirds. */
   span?: "third" | "half";
 }) {
-  const tone = wash ? WASH[wash] : undefined;
-  const slot = span === "half" ? s.kpiHalf : icon ? s.kpiCompact : undefined;
-  // Web MetricCard layout: circular icon → label → large value (washed dashboard cards).
-  if (tone && icon && !featured) {
-    return <View style={[s.kpi, slot, { backgroundColor: tone.bg, borderColor: tone.border, borderWidth: 1 }]}>
-      <View style={[s.kpiChip, s.kpiChipCompact, { backgroundColor: tone.chip }]}>
-        <Icon name={icon} size={14} color={tone.icon} />
-      </View>
-      <Text style={[s.kpiLabel, s.kpiLabelCompact]}>{label}</Text>
-      <Text selectable style={[s.kpiValue, s.kpiValueCompact]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-      {hint ? <Text style={[s.kpiHint, s.kpiHintCompact]} numberOfLines={1}>{hint}</Text> : null}
-    </View>;
-  }
-  return <View style={[s.kpi, slot, featured ? s.kpiFeatured : tone ? { backgroundColor: tone.bg, borderColor: tone.border, borderWidth: 1 } : s.kpiPlain]}>
-    <View style={s.kpiTop}>
-      <Text style={[s.kpiLabel, featured && { color: "#ffffffb3" }]}>{label}</Text>
-      {icon ? <View style={[s.kpiChip, { backgroundColor: featured ? "#ffffff1f" : tone?.chip ?? colors.primaryLight }]}>
-        <Icon name={icon} size={20} color={featured ? "#ffffff" : tone?.icon ?? colors.primary} />
-      </View> : null}
-    </View>
-    <Text selectable style={[s.kpiValue, featured && { color: "#ffffff" }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-    {trend || hint ? <View style={s.kpiFoot}>
-      {trend ? <Stamp tone={trend.tone} label={trend.label} /> : null}
-      {hint ? <Text style={[s.kpiHint, featured && { color: "#ffffff8c" }]} numberOfLines={1}>{hint}</Text> : null}
+  const tone = wash ? WASH[wash] : { bg: colors.surface, border: colors.border, chip: colors.primaryLight, icon: colors.primary };
+  const slot = span === "half" ? s.kpiHalf : icon ? s.kpiCompact : s.kpiHalf;
+  return <View style={[s.kpi, slot, { backgroundColor: tone.bg, borderColor: tone.border, borderWidth: 1 }]}>
+    {icon ? <View style={[s.kpiChip, s.kpiChipCompact, { backgroundColor: tone.chip }]}>
+      <Icon name={icon} size={14} color={tone.icon} />
     </View> : null}
+    <Text style={[s.kpiLabel, s.kpiLabelCompact]} numberOfLines={2}>{label}</Text>
+    <Text selectable style={[s.kpiValue, s.kpiValueCompact, valueColor ? { color: valueColor } : null]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    {trend ? <Stamp tone={trend.tone} label={trend.label} /> : null}
+    {hint ? <Text style={[s.kpiHint, s.kpiHintCompact]} numberOfLines={2}>{hint}</Text> : null}
   </View>;
 }
 
@@ -246,9 +232,9 @@ const s = StyleSheet.create({
   kpiChip: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   kpiChipCompact: { width: 26, height: 26, borderRadius: 13 },
   kpiLabel: { flex: 1, fontSize: 14, lineHeight: 20, color: "#4b4b4b" },
-  kpiLabelCompact: { flex: 0, marginTop: 6, fontSize: 10, lineHeight: 12 },
-  kpiValue: { marginTop: 10, fontSize: 24, fontWeight: "600", color: colors.ink, letterSpacing: 0.5, fontVariant: ["tabular-nums"] },
-  kpiValueCompact: { marginTop: 2, fontSize: 14, letterSpacing: -0.2 },
+  kpiLabelCompact: { flex: 0, marginTop: 6, fontSize: 10, lineHeight: 12, color: "#4b4b4b" },
+  kpiValue: { marginTop: 10, fontSize: 14, fontWeight: "600", color: colors.ink, letterSpacing: -0.2, fontVariant: ["tabular-nums"] },
+  kpiValueCompact: { marginTop: 2, fontSize: 14, fontWeight: "600", letterSpacing: -0.2 },
   kpiFoot: { marginTop: 8, flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   kpiHint: { flexShrink: 1, fontSize: 13, color: colors.muted },
   kpiHintCompact: { marginTop: 2, fontSize: 10 },

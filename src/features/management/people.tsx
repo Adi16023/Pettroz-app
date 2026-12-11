@@ -6,7 +6,7 @@ import { BUSINESS_TYPE_OPTIONS, resolveBusinessType } from "../../core/business-
 import { useResource } from "../../core/query";
 import { useSession } from "../../core/session";
 import { dateLabel, money, required, today } from "../../core/format";
-import { Button, ErrorNotice, Label, Loading, RecordCard, Section, Tabs } from "../../ui";
+import { Button, DeskRow, ErrorNotice, FilterChips, Label, Loading, Section } from "../../ui";
 import { confirmAction, field, object, options, ResourceDesk, text, titleCase, type DeskConfig, type FormField, type RecordData } from "./shared";
 import { STAFF_TYPES, PERMISSIONS, STAFF_DEFAULTS, isReadOnly } from "./model";
 import { StaffAttachments } from "./files";
@@ -119,7 +119,7 @@ export function StaffScreen({ permissionsOnly = false, onFormOpenChange }: { per
   };
   if (permissionsOnly) return <ResourceDesk config={config} onFormOpenChange={onFormOpenChange} />;
   return <View style={{ flex: 1 }}>
-    <View><Tabs value={section} options={[{ value: "directory", label: "Staff directory" }, { value: "advances", label: "Salary advances" }]} onChange={next => {
+    <View style={{ paddingHorizontal: 16, paddingTop: 8 }}><FilterChips value={section} options={[{ value: "directory", label: "Staff directory" }, { value: "advances", label: "Salary advances" }]} onChange={next => {
       if (next === section) return;
       if (formOpen) confirmAction("Leave this section?", "Unsaved form changes will be discarded.", () => { setFormOpen(false); setSection(next); });
       else setSection(next);
@@ -167,14 +167,14 @@ function EmployeeHistory({ person }: { person: RecordData }) {
     <Section title="Recent attendance">
       {attendance.isLoading ? <Loading /> : null}
       <ErrorNotice message={attendance.error ? messageOf(attendance.error) : null} retry={() => { void attendance.refetch(); }} />
-      {attendance.data?.slice(0, attendanceLimit).map(punch => <RecordCard key={punch.id} title={dateLabel(text(punch.checkIn))}
+      {attendance.data?.slice(0, attendanceLimit).map(punch => <DeskRow key={punch.id} title={dateLabel(text(punch.checkIn))}
         subtitle={`${new Date(text(punch.checkIn)).toLocaleTimeString()} → ${punch.checkOut ? new Date(text(punch.checkOut)).toLocaleTimeString() : "On duty"}`} badge={punch.manualBy ? "Manual" : "Recorded"} />)}
       {attendance.data?.length === 0 ? <Label muted>No attendance recorded.</Label> : null}
       {(attendance.data?.length ?? 0) > attendanceLimit ? <Button title={`Load more attendance (${attendanceLimit} of ${attendance.data!.length})`} variant="secondary" onPress={() => setAttendanceLimit(n => n + 20)} /> : null}
     </Section>
     <Section title="Recent activity">
       <ErrorNotice message={activity.error ? messageOf(activity.error) : null} />
-      {activity.data?.slice(0, activityLimit).map(row => <RecordCard key={row.id} title={text(row.detail || row.action)}
+      {activity.data?.slice(0, activityLimit).map(row => <DeskRow key={row.id} title={text(row.detail || row.action)}
         subtitle={`${text(row.actorName)} · ${dateLabel(text(row.at))}`} />)}
       {activity.data?.length === 0 ? <Label muted>No activity recorded.</Label> : null}
       {(activity.data?.length ?? 0) > activityLimit ? <Button title={`Load more activity (${activityLimit} of ${activity.data!.length})`} variant="secondary" onPress={() => setActivityLimit(n => n + 20)} /> : null}
@@ -184,6 +184,7 @@ function EmployeeHistory({ person }: { person: RecordData }) {
 
 export function ContactsScreen() {
   const outletId = useSession(s => s.outletId);
+  const [directory, setDirectory] = useState("all");
   const fields: FormField[] = [
     field("tab", "Directory", { options: options(["customers", "business", "logins"]) }),
     field("name", "Name", { required: true }), field("category", "Category", { required: true }),
@@ -196,8 +197,11 @@ export function ContactsScreen() {
     field("password", "Password", { required: true, kind: "password", hidden: d => d.tab !== "logins" }),
     field("notes", "Notes", { kind: "multiline" }),
   ];
-  return <ResourceDesk config={{
+  return <ResourceDesk lead={<FilterChips value={directory} onChange={setDirectory} options={[
+    { value: "all", label: "All" }, { value: "customers", label: "Customers" }, { value: "business", label: "Business" }, { value: "logins", label: "Logins" },
+  ]} />} config={{
     title: "Contacts", subtitle: "Customer, business and secure login directories.", path: scoped("/api/contacts", outletId), fields,
+    filter: row => directory === "all" || row.tab === directory,
     defaults: { tab: "customers", name: "", category: "", company: "", phone: "", email: "", website: "", username: "", password: "", notes: "" },
     canCreate: true, canEdit: true, canDelete: true,
     rowSubtitle: row => [row.category, row.company, row.tab === "logins" ? row.username : row.phone].filter(Boolean).join(" · "),
@@ -210,9 +214,13 @@ export function ContactsScreen() {
 
 export function OffersScreen() {
   const outletId = useSession(s => s.outletId);
+  const [offerFilter, setOfferFilter] = useState("all");
   const products = useResource<RecordData[]>(scoped("/api/products", outletId));
   const names = products.data?.filter(p => p.active !== false).map(p => text(p.name)) ?? [];
-  return <ResourceDesk config={{
+  return <ResourceDesk lead={<FilterChips value={offerFilter} onChange={setOfferFilter} options={[
+    { value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "scheduled", label: "Scheduled" },
+    { value: "expired", label: "Expired" }, { value: "disabled", label: "Disabled" },
+  ]} />} config={{
     title: "Offers", subtitle: "Outlet offers with real eligibility, validity and discount rules.", path: scoped("/api/offers", outletId),
     fields: [
       field("name", "Offer name", { required: true }), field("description", "Description", { kind: "multiline" }),
@@ -226,6 +234,10 @@ export function OffersScreen() {
       field("start", "Start date", { kind: "date", required: true }), field("end", "End date", { kind: "date", required: true }),
       field("audience", "Eligible customers", { required: true }), field("enabled", "Enabled", { kind: "boolean" }),
     ],
+    filter: row => {
+      const state = row.enabled === false ? "disabled" : text(row.end) < today() ? "expired" : text(row.start) > today() ? "scheduled" : "active";
+      return offerFilter === "all" || state === offerFilter;
+    },
     defaults: { name: "", description: "", type: "fuel", applicable: "", discount: "litre", value: 0, minimum: 0, maximum: 0, benefit: "", start: today(), end: today(), audience: "All customers", enabled: true },
     canCreate: true, canEdit: true, canDelete: true,
     rowSubtitle: row => `${text(row.applicable)} · ${dateLabel(text(row.start))} – ${dateLabel(text(row.end))}`,

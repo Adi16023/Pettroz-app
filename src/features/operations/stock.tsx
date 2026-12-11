@@ -7,7 +7,7 @@ import { useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { quantity, today, validDate, dateLabel } from "../../core/format";
 import type { Equipment } from "../../core/types";
-import { Screen, Section, Label, Field, Picker, Button, ErrorNotice, Empty, RecordCard, Stat, Tabs } from "../../ui";
+import { DateField, DeskCard, DeskRow, Empty, ErrorNotice, Field, FilterChips, Label, Picker, Button, Screen, Section, Stat } from "../../ui";
 import { FormActions, Numeric, QueryState, managers, useFeedback, useFormBack } from "./common";
 import { AUDIT_STOCK_ROWS, reconcileFuel, nozzleSales, validateAudit, uuid, type AuditData, type AuditFuel, type StockAudit, type AuditSummary } from "./audit-model";
 import { exportAudit } from "./stock-export";
@@ -43,20 +43,23 @@ export function StockScreen() {
   return <Screen title="Stock variation & audit" subtitle="Historical nozzle totalizers and tank reconciliation in litres."
     refreshing={saved.isRefetching} onRefresh={() => { void saved.refetch(); void tanks.refetch(); }}>
     <QueryState query={tanks} /><QueryState query={saved} /><ErrorNotice message={feedback.error} />
-    <Tabs value={tab} options={[{ value: "overview", label: "Trend overview" }, { value: "audit", label: "Stock audits" }]} onChange={setTab} />
-    {tab === "overview" ? <StockOverview /> : <><Section title="Start a historical reconciliation"><Field label="Previous visit (YYYY-MM-DD)" value={previousDate} onChangeText={setPrevious} /><Field label="Audit date (YYYY-MM-DD)" value={auditDate} onChangeText={setDate} />
+    <FilterChips value={tab} onChange={setTab} options={[{ value: "overview", label: "Trend overview" }, { value: "audit", label: "Stock audits" }]} />
+    {tab === "overview" ? <StockOverview /> : <><DeskCard title="Start a historical reconciliation">
+      <DateField label="Previous visit" value={previousDate} onChange={setPrevious} />
+      <DateField label="Audit date" value={auditDate} onChange={setDate} />
       <Picker label="Tank scope" value={tankId} options={[{ value: "all", label: "All configured tanks" }, ...(tanks.data ?? []).filter(t => t.active !== false).map(t => ({ value: t.id, label: `${t.label} · ${t.productName ?? ""}` }))]} onChange={setTank} />
       <Button title="Prefill audit from actual records" busy={busy} onPress={() => { void prefill(); }} />
       <Label muted>Missing history stays blank. Check receipts, totalizers and tank stocks before submitting.</Label>
-    </Section>
-    <Section title="Saved audits">{(saved.data ?? []).map(a => <RecordCard key={a.id} title={`${dateLabel(a.auditDate)} · ${a.verifiedBy || "Unverified"}`} subtitle={`Previous visit ${dateLabel(a.previousDate)} · Version ${a.version}`} badge={a.status} onPress={() => setSelected(a.id)} />)}
-      {!saved.isLoading && !saved.data?.length && <Empty text="No saved stock audits." />}</Section></>}
+    </DeskCard>
+    <DeskCard title="Saved audits">{(saved.data ?? []).map(a => <DeskRow key={a.id} title={`${dateLabel(a.auditDate)} · ${a.verifiedBy || "Unverified"}`} subtitle={`Previous visit ${dateLabel(a.previousDate)} · Version ${a.version}`} badge={a.status} onPress={() => setSelected(a.id)} />)}
+      {!saved.isLoading && !saved.data?.length && <Empty text="No saved stock audits." />}</DeskCard></>}
   </Screen>;
 }
 function SavedAudit({ id, onBack }: { id: string; onBack: () => void }) {
   const outletId = useSession(s => s.outletId);
   const query = useResource<StockAudit>(scoped(`/api/stock-audits/${id}`, outletId));
-  if (!query.data) return <Screen title="Stock audit" action={<Button title="Back" variant="secondary" onPress={onBack} />}><QueryState query={query} /></Screen>;
+  useFormBack(onBack, false, false, !query.data);
+  if (!query.data) return <Screen title="Stock audit"><QueryState query={query} /></Screen>;
   return <AuditForm initial={query.data} warnings={[]} onBack={onBack} />;
 }
 function AuditForm({ initial, warnings, onBack }: { initial: StockAudit; warnings: string[]; onBack: () => void }) {
@@ -103,14 +106,14 @@ function AuditForm({ initial, warnings, onBack }: { initial: StockAudit; warning
     } catch (error) { feedback.fail(error); }
     finally { setSignatureBusy(false); }
   }
-  return <Screen title={`Stock audit · ${dateLabel(data.auditDate)}`} subtitle={`${audit.status} · Version ${audit.version}`} action={<Button title="Back" variant="secondary" onPress={close} />}>
+  return <Screen title={`Stock audit · ${dateLabel(data.auditDate)}`} subtitle={`${audit.status} · Version ${audit.version}`}>
     <ErrorNotice message={feedback.error ?? write.error} />{feedback.notice && <Label>{feedback.notice}</Label>}
     {warnings.map((warning, i) => <Label muted key={i}>{warning}</Label>)}
     <Section><Label>{data.dealerName} · SAP {data.sapCode}</Label><Label>{dateLabel(data.previousDate)} → {dateLabel(data.auditDate)}</Label>
       {audit.status === "submitted" && <Label muted>Submitted audits are immutable. Start a new audit for corrections.</Label>}
       <Button title={dirty ? "Export current figures as XLSX (unsaved)" : "Export audit report (.xlsx)"} variant="secondary" busy={exporting} onPress={() => { void exportFile(); }} />
     </Section>
-    <Tabs value={tab} options={[{ value: "stocks", label: "Tank stocks" }, { value: "meters", label: "Totalizers" }, { value: "summary", label: "Reconciliation" }, { value: "verify", label: "Verification" }]} onChange={setTab} />
+    <FilterChips value={tab} onChange={setTab} options={[{ value: "stocks", label: "Tank stocks" }, { value: "meters", label: "Totalizers" }, { value: "summary", label: "Reconciliation" }, { value: "verify", label: "Verification" }]} />
     {tab === "stocks" && data.fuels.map((f, i) => <Section key={f.id} title={`${f.label} (litres)`}>
       <Numeric label="Opening stock on previous visit" value={text(f.opening)} disabled={locked} onChange={v => patchFuel(i, { opening: parse(v) })} />
       <Numeric label="Receipts during period" value={text(f.receipts)} disabled={locked} onChange={v => patchFuel(i, { receipts: parse(v) })} />

@@ -5,7 +5,7 @@ import { api, messageOf, scoped } from "../../core/api";
 import { useResource } from "../../core/query";
 import { useSession } from "../../core/session";
 import { money, today } from "../../core/format";
-import { Detail, Empty, ErrorNotice, Field, Label, Loading, Picker, RecordCard, Screen, Section, Tabs } from "../../ui";
+import { DateField, DeskCard, DeskSearch, Empty, ErrorNotice, Field, FilterChips, InfoRows, Label, Loading, Picker, Screen, Section } from "../../ui";
 import { object, options, text, type RecordData } from "./shared";
 import { AttendanceExport } from "./files";
 import { addCalendarDays, attendanceDay, attendanceMark, attendanceTotals, dateRange, employeeCode, employeeDesignation, hoursLabel, leaveBalance, monthDays, workedMinutes } from "./attendance-calculations";
@@ -59,9 +59,9 @@ export function AttendanceRegister() {
     })),
   };
   return <Screen title="Attendance register" refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); }}>
-    <Section><Tabs value={display} options={[{ value: "month", label: "Monthly" }, { value: "week", label: "Last 7 days" }]} onChange={setDisplay} />
+    <Section><FilterChips value={display} options={[{ value: "month", label: "Monthly" }, { value: "week", label: "Last 7 days" }]} onChange={setDisplay} />
       {display === "month" ? <Field label="Month (YYYY-MM)" value={month} onChangeText={setMonth} /> : null}
-      <Field label="Search employee / designation" value={search} onChangeText={setSearch} />
+      <DeskSearch value={search} onChangeText={setSearch} placeholder="Search employee or designation" />
       <Picker label="Employee" value={personId} options={[{ value: "", label: "All employees" }, ...crew(query.data?.people ?? []).map(person => ({ value: person.id!, label: text(person.name) }))]} onChange={setPersonId} />
       <Picker label="Status" value={status} options={[{ value: "", label: "All statuses" }, ...options(["Present", "Late", "Absent"])]} onChange={setStatus} />
     </Section>
@@ -72,10 +72,13 @@ export function AttendanceRegister() {
       {people.length ? people.map(person => {
         const totals = attendanceTotals(person.id!, days, punches, shifts, now);
         const entries = punches.filter(p => p.partyId === person.id && days.includes(attendanceDay(p.checkIn)));
-        return <RecordCard key={person.id} title={text(person.name)} subtitle={`${employeeCode(person)} · ${designation(person)}`} badge={`${totals.present + totals.late}/${totals.days}`}>
-          <Detail data={{ Present: totals.present, Late: totals.late, Absent: totals.absent, Hours: hoursLabel(workedMinutes(entries, query.dataUpdatedAt)),
-            ...Object.fromEntries(days.filter((_, i) => !status || totals.marks[i] === status).map(day => [day, attendanceMark(person.id!, day, punches, shifts, now)])) }} />
-        </RecordCard>;
+        return <DeskCard key={person.id} title={text(person.name)} hint={`${employeeCode(person)} · ${designation(person)} · ${totals.present + totals.late}/${totals.days}`}>
+          <InfoRows rows={[
+            { label: "Present", value: totals.present }, { label: "Late", value: totals.late }, { label: "Absent", value: totals.absent },
+            { label: "Hours", value: hoursLabel(workedMinutes(entries, query.dataUpdatedAt)) },
+            ...days.filter((_, i) => !status || totals.marks[i] === status).map(day => ({ label: day, value: attendanceMark(person.id!, day, punches, shifts, now) })),
+          ]} />
+        </DeskCard>;
       }) : <Empty />}
     </> : null}
   </Screen>;
@@ -98,9 +101,9 @@ export function LeaveBalances() {
     <ErrorNotice message={!/^\d{4}$/.test(year) ? "Enter a four-digit year." : error ? messageOf(error) : null} retry={reload} />
     {people.isLoading || leave.isLoading || dealer.isLoading ? <Loading /> : !error && /^\d{4}$/.test(year) ? staff.length ? staff.map(person => {
       const balance = leaveBalance(person.id!, year, leave.data ?? [], entitlement);
-      return <RecordCard key={person.id} title={text(person.name)} subtitle={`${employeeCode(person)} · ${designation(person)}`} badge={`${balance.remaining} days left`}>
-        <Detail data={{ Entitlement: balance.entitlement, "Approved days used": balance.used, Remaining: balance.remaining }} />
-      </RecordCard>;
+      return <DeskCard key={person.id} title={text(person.name)} hint={`${employeeCode(person)} · ${designation(person)} · ${balance.remaining} days left`}>
+        <InfoRows rows={[{ label: "Entitlement", value: balance.entitlement }, { label: "Approved days used", value: balance.used }, { label: "Remaining", value: balance.remaining }]} />
+      </DeskCard>;
     }) : <Empty text="No staff at this outlet." /> : null}
   </Screen>;
 }
@@ -141,13 +144,15 @@ export function AttendanceReportSuite() {
       return [text(person.name), employeeCode(person), designation(person), outlet, total.present, total.rate];
     }) };
   return <Screen title="Workforce reports" onRefresh={() => { void query.refetch(); }} refreshing={query.isRefetching}>
-    <Tabs value={tab} options={options(["attendance", "payroll", "leave", "employees"])} onChange={setTab} />
-    <Section><Field label="From (YYYY-MM-DD)" value={from} onChangeText={setFrom} /><Field label="To (YYYY-MM-DD)" value={to} onChangeText={setTo} /><Field label="Search all employees" value={search} onChangeText={setSearch} /></Section>
+    <FilterChips value={tab} options={options(["attendance", "payroll", "leave", "employees"])} onChange={setTab} />
+    <Section><DateField label="From" value={from} onChange={setFrom} /><DateField label="To" value={to} onChange={setTo} /><DeskSearch value={search} onChangeText={setSearch} placeholder="Search employees" /></Section>
     <ErrorNotice message={validation || (query.error ? messageOf(query.error) : null)} retry={() => { void query.refetch(); }} />
     {query.isLoading ? <Loading /> : !validation ? <>
       <AttendanceExport sheet={sheet} outlet={outlet} disabled={Boolean(query.error)} />
       <Section><Label muted>{tab === "leave" ? "Approved days from requests starting in the selected period. The web currently displays a dash here; this report uses the actual records." : tab === "payroll" ? "Like the web, hours include open punches up to the last refresh. Advances include all non-rejected advances. Raw punch export separately shows only completed hours." : "Matches web: days with no punch count absent; lateness is more than 15 minutes after the assigned shift start. Working days here are elapsed calendar days, not policy-adjusted days."}</Label></Section>
-      {sheet.rows.length ? sheet.rows.map((row, i) => <RecordCard key={i} title={text(row[0])} subtitle={text(row[2])}><Detail data={Object.fromEntries(sheet.columns.map((column, j) => [column, row[j]]))} /></RecordCard>) : <Empty />}
+      {sheet.rows.length ? sheet.rows.map((row, i) => <DeskCard key={i} title={text(row[0])} hint={text(row[2])}>
+        <InfoRows rows={sheet.columns.map((column, j) => ({ label: column, value: text(row[j]) }))} />
+      </DeskCard>) : <Empty />}
     </> : null}
   </Screen>;
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Animated, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
@@ -8,13 +8,13 @@ import { useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { money, quantity, today, validDate, required, numberInput, dateLabel } from "../../core/format";
 import type { Shift, Party, Equipment, ApiRecord } from "../../core/types";
-import { DENOMINATION_COINS, DENOMINATION_NOTES, DENOMINATIONS, drawerCashFromCounts } from "../../core/denominations";
+import { DENOMINATION_COINS, DENOMINATIONS, drawerCashFromCounts } from "../../core/denominations";
 import { discountForSale, offerAppliesToFuel, offerIsActive, saleAfterDiscount, type OfferDiscountInput } from "../../core/offer-discount";
 import { expenseCategoryVisual, useExpenseCategories } from "../../core/expense-categories";
 import { lubeLineAmount } from "../../core/lube-amount";
 import {
-  Screen, Section, Row, Label, Field, Picker, Button, ErrorNotice, Empty, RecordCard, Stat, Tabs, Loading,
-  DenominationMark, KpiCard, KpiGrid, Stamp, productColor, SearchableCustomerSelect, VehicleNumberSelect, SaveShiftDialog,
+  Screen, Section, Row, Label, Field, Picker, Button, ErrorNotice, Empty, Stat, Tabs, Loading, DateField, TimeField,
+  DenominationMark, KpiCard, KpiGrid, Stamp, productColor, SearchableCustomerSelect, VehicleNumberSelect, SaveShiftDialog, SheetModal,
 } from "../../ui";
 import type { CustomerOption, KpiWash, StampTone } from "../../ui";
 import { isIndianMobile, normalizeIndianMobile } from "../../core/validation";
@@ -27,6 +27,7 @@ import { buildShiftPayload } from "./shift-payload";
 import { entryFreshness } from "./shift-entry-query";
 import { businessDayKey, cutoffOf, overlapsDay } from "./daily-model";
 import { useCompactTabBar } from "../../core/tab-bar";
+import { registerNestedBack, useNestedBackId } from "../../ui/nested-back";
 import { uploadFinanceFile } from "../finance/attachments";
 import {
   groupNozzlesByPump, shiftTypeAtTime, shiftTypesFromDealer, type ShiftTemplate,
@@ -159,10 +160,21 @@ export function ShiftsScreen({ mine }: { mine: boolean }) {
   const [create, setCreate] = useState(false);
   const [summary, setSummary] = useState(false);
   const [status, setStatus] = useState("all");
+  const summaryBackId = useNestedBackId();
+  useEffect(() => {
+    if (!summary || selected || create) return;
+    const key = {};
+    return registerNestedBack(() => { setSummary(false); setStatus("all"); }, summaryBackId, key);
+  }, [summary, selected, create, summaryBackId]);
   const createParam = Array.isArray(params.create) ? params.create[0] : params.create;
+  const [appliedCreateParam, setAppliedCreateParam] = useState<string | undefined>();
+  if ((createParam === "1" || createParam === "true") && appliedCreateParam !== createParam) {
+    setAppliedCreateParam(createParam);
+    setCreate(true);
+  }
+  if (createParam !== "1" && createParam !== "true" && appliedCreateParam) setAppliedCreateParam(undefined);
   useEffect(() => {
     if (createParam !== "1" && createParam !== "true") return;
-    setCreate(true);
     router.setParams({ create: undefined });
   }, [createParam]);
   // Nested only (entry / create / summary). Gate on focus so other tabs (Overview) keep the raised Billing FAB —
@@ -207,15 +219,6 @@ export function ShiftsScreen({ mine }: { mine: boolean }) {
     onRefresh={() => { void shifts.refetch(); void dealer.refetch(); }}
   >
     <View style={listStyles.heading}>
-      {summary ? <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Back to Shifts"
-        hitSlop={8}
-        onPress={() => { setSummary(false); setStatus("all"); }}
-        style={listStyles.back}
-      >
-        <Icon name="chevron-back" size={22} color={colors.ink} />
-      </Pressable> : null}
       <Text accessibilityRole="header" style={listStyles.headingTitle}>{heading}</Text>
       <View style={listStyles.actions}>
         {summary ? null : <Button title="Shift Summary" variant="secondary" onPress={() => { setSummary(true); setStatus("all"); }} />}
@@ -309,7 +312,6 @@ function ShiftCard({ shift, onPress }: { shift: Shift; onPress: () => void }) {
 
 const listStyles = StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 },
-  back: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   headingTitle: { flex: 1, fontSize: 26, fontWeight: "600", color: colors.ink, letterSpacing: -0.5, fontFamily: fonts.semibold },
   actions: { flexDirection: "row", flexWrap: "nowrap", gap: 8, alignItems: "center", flexShrink: 0 },
   summaryKpis: { flexDirection: "row", flexWrap: "nowrap", gap: 8, width: "100%" },
@@ -329,7 +331,6 @@ const listStyles = StyleSheet.create({
 const entryStyles = StyleSheet.create({
   flex: { flex: 1 },
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 4 },
-  back: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   title: { fontFamily: fonts.semibold, fontSize: 18, color: colors.ink, letterSpacing: -0.2 },
   subtitle: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted, marginTop: 1 },
   stepperWrap: {
@@ -655,7 +656,7 @@ function ShiftForm({ onBack, initial }: { onBack: () => void; initial?: ShiftDet
   const write = useWrite();
   const feedback = useFeedback();
   const types = shiftTypesFromDealer(dealer.data?.desk?.shifts);
-  const seeded = useRef(false);
+  const [seeded, setSeeded] = useState(false);
   const [typeId, setTypeId] = useState("");
   const [label, setLabel] = useState("");
   const [date, setDate] = useState(today());
@@ -708,9 +709,8 @@ function ShiftForm({ onBack, initial }: { onBack: () => void; initial?: ShiftDet
     setDirty(true);
   }
 
-  useEffect(() => {
-    if (seeded.current || !types.length) return;
-    seeded.current = true;
+  if (!seeded && types.length) {
+    setSeeded(true);
     if (initial) {
       const match = types.find(item => item.id === initial.type)
         || types.find(item => item.name.trim().toLowerCase() === initial.label.trim().toLowerCase())
@@ -723,11 +723,11 @@ function ShiftForm({ onBack, initial }: { onBack: () => void; initial?: ShiftDet
       setEnd(istClock(initial.endsAt));
       setCashiers(Array.isArray(initial.entry.cashierIds) ? initial.entry.cashierIds as string[] : []);
       setNozzles([...new Set(initial.duties.flatMap(d => d.nozzleId ? [d.nozzleId] : []))]);
-      return;
+    } else {
+      const first = shiftTypeAtTime(types);
+      if (first) applyType(first, today());
     }
-    const first = shiftTypeAtTime(types);
-    if (first) applyType(first, today());
-  }, [types, initial]);
+  }
 
   async function save() {
     try {
@@ -772,12 +772,12 @@ function ShiftForm({ onBack, initial }: { onBack: () => void; initial?: ShiftDet
       />
       <View style={formStyles.timeGrid}>
         <View style={formStyles.timeCol}>
-          <Field label="Start date" value={date} onChangeText={v => { setDate(v); setDirty(true); }} placeholder="YYYY-MM-DD" />
-          <Field label="Start time" value={start} onChangeText={v => { setStart(v); setDirty(true); }} placeholder="HH:mm" />
+          <DateField label="Start date" value={date} onChange={v => { setDate(v); setDirty(true); }} />
+          <TimeField label="Start time" value={start} onChange={v => { setStart(v); setDirty(true); }} />
         </View>
         <View style={formStyles.timeCol}>
-          <Field label="End date" value={endDate} onChangeText={v => { setEndDate(v); setDirty(true); }} placeholder="YYYY-MM-DD" />
-          <Field label="End time" value={end} onChangeText={v => { setEnd(v); setDirty(true); }} placeholder="HH:mm" />
+          <DateField label="End date" value={endDate} onChange={v => { setEndDate(v); setDirty(true); }} />
+          <TimeField label="End time" value={end} onChange={v => { setEnd(v); setDirty(true); }} />
         </View>
       </View>
       <CashierPicker
@@ -876,9 +876,7 @@ function CashierPicker({
         </Pressable>)}
       </View> : null}
     </View>
-    <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-      <View style={formStyles.sheetModal}>
-        <Pressable style={formStyles.sheetScrim} accessibilityLabel="Close" onPress={() => setOpen(false)} />
+    <SheetModal visible={open} onClose={() => setOpen(false)} closeLabel="Close">
         <View style={formStyles.sheet}>
           <Row>
             <Text style={[formStyles.previewTitle, formStyles.flex]}>Cashiers</Text>
@@ -906,8 +904,7 @@ function CashierPicker({
             })}
           </ScrollView>
         </View>
-      </View>
-    </Modal>
+    </SheetModal>
   </>;
 }
 
@@ -1084,7 +1081,14 @@ function ShiftEntryScreen({ id, onBack }: { id: string; onBack: () => void }) {
     ...entryFreshness,
   });
   const detail = useResource<ShiftDetail>(`/api/shifts/${id}`);
-  if (!query.isFetchedAfterMount || query.isError || !query.data || !detail.data) return <Screen title="Shift entry" action={<Button title="Back" variant="secondary" onPress={onBack} />}>
+  const loading = !query.isFetchedAfterMount || query.isError || !query.data || !detail.data;
+  const loadingBackId = useNestedBackId();
+  useEffect(() => {
+    if (!loading) return;
+    const key = {};
+    return registerNestedBack(onBack, loadingBackId, key);
+  }, [loading, onBack, loadingBackId]);
+  if (loading) return <Screen title="Shift entry">
     {!query.isFetchedAfterMount && <Loading />}<QueryState query={query} /><QueryState query={detail} />
   </Screen>;
   return <EntryForm key={id} bundle={query.data} detail={detail.data} onBack={onBack} refresh={() => { void query.refetch(); void detail.refetch(); }} />;
@@ -1104,6 +1108,7 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
   const attendance = useResource<{ partyId: string; checkOut: string | null }[]>(user?.role === "staff" && outletId ? scoped(`/api/attendance?partyId=${user.id}`, outletId) : null);
   const contacts = useResource<ContactRow[]>(outletId ? scoped("/api/contacts", outletId) : null);
   const [lubeContacts, setLubeContacts] = useState<CustomerOption[]>([]);
+  const [contactSource, setContactSource] = useState<typeof contacts.data>(undefined);
   const [source, setSource] = useState(bundle);
   const [pumps, setPumps] = useState(bundle.nozzles);
   const [lubes, setLubes] = useState(() => bundle.lubes.map(row => normalizeShopRow(row, bundle.products)));
@@ -1117,7 +1122,8 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
   );
   const [vehicleOptions, setVehicleOptions] = useState<string[]>(bundle.vehicles ?? []);
 
-  useEffect(() => {
+  if (contacts.data !== contactSource) {
+    setContactSource(contacts.data);
     const fromApi = (contacts.data ?? [])
       .filter(row => !row.tab || row.tab === "customers")
       .map(row => ({
@@ -1131,7 +1137,7 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
       const extras = current.filter(row => !fromApi.some(item => item.id === row.id));
       return [...fromApi, ...extras];
     });
-  }, [contacts.data]);
+  }
   const [payments, setPayments] = useState(bundle.payments);
   const [expenses, setExpenses] = useState(bundle.expenses);
   const [entry, setEntry] = useState<Entry>({ ...bundle.shift.entry, creditSales: bundle.creditSales, creditReceipts: bundle.creditReceipts });
@@ -1160,6 +1166,11 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
     }
     setLeaveAction(() => onBack);
   }, [footerBusy, leaveGuard, onBack]);
+  const entryBackId = useNestedBackId();
+  useEffect(() => {
+    const key = {};
+    return registerNestedBack(close, entryBackId, key);
+  }, [close, entryBackId]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       close();
@@ -1384,7 +1395,7 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
   const onBodyScroll = useCallback(() => {
     setScrollTick(tick => tick + 1);
   }, []);
-  const lubeHeaderAway = useHeaderScrolledAway(lubes.length > 0, scrollTick);
+  const [setLubeHeader, showLubeAdd] = useHeaderScrolledAway(lubes.length > 0, scrollTick);
   const addLube = () => {
     if (disabled || !canEntry || !source.products.length) return;
     const product = source.products[0];
@@ -1433,9 +1444,6 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
 
   return <KeyboardAvoidingView style={entryStyles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <View style={entryStyles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} onPress={close} style={entryStyles.back}>
-        <Icon name="chevron-back" size={20} color={colors.ink} />
-      </Pressable>
       <View style={entryStyles.flex}>
         <Text accessibilityRole="header" style={entryStyles.title}>Shift Entry</Text>
         <Text style={entryStyles.subtitle} numberOfLines={1}>
@@ -1587,7 +1595,7 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
 
       {step === 1 ? <>
         <View style={entryStyles.lubeSection}>
-          <View ref={lubeHeaderAway.headerRef} collapsable={false} style={entryStyles.lubeHead}>
+          <View ref={setLubeHeader} collapsable={false} style={entryStyles.lubeHead}>
             <Text style={entryStyles.sectionHeadTitle}>Lube / Product Sales</Text>
             <AddChip
               label="Add"
@@ -1824,7 +1832,7 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
             return name.toLowerCase().includes(lubeSearch.trim().toLowerCase());
           }) ? <Text style={entryStyles.emptyHint}>No products match “{lubeSearch.trim()}”.</Text> : null}
           <AddBelow
-            visible={lubeHeaderAway.showBottomAdd}
+            visible={showLubeAdd}
             label="Add lube / product"
             disabled={disabled || !canEntry || !source.products.length}
             onPress={addLube}
@@ -2178,23 +2186,19 @@ const offerStyles = StyleSheet.create({
 });
 
 function useHeaderScrolledAway(hasItems: boolean, scrollTick: number) {
-  const headerRef = useRef<React.ElementRef<typeof View>>(null);
+  const [header, setHeader] = useState<(React.ElementRef<typeof View> & {
+    measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
+  }) | null>(null);
   const [away, setAway] = useState(false);
+  if (!hasItems && away) setAway(false);
   useEffect(() => {
-    if (!hasItems) {
-      setAway(false);
-      return;
-    }
-    const node = headerRef.current as (React.ElementRef<typeof View> & {
-      measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
-    }) | null;
-    if (!node?.measureInWindow) return;
-    node.measureInWindow((_x, y, _w, h) => {
+    if (!hasItems || !header?.measureInWindow) return;
+    header.measureInWindow((_x, y, _w, h) => {
       const next = y + h < 72;
       setAway(prev => (prev === next ? prev : next));
     });
-  }, [hasItems, scrollTick]);
-  return { headerRef, showBottomAdd: away && hasItems };
+  }, [hasItems, scrollTick, header]);
+  return [setHeader, away && hasItems] as const;
 }
 
 function AddChip({ label, disabled, onPress }: { label: string; disabled?: boolean; onPress: () => void }) {
@@ -2220,11 +2224,11 @@ function AddBelow({ label, disabled, onPress, visible }: {
   onPress: () => void;
   visible: boolean;
 }) {
-  const progress = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
   const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) setMounted(true);
 
   useEffect(() => {
-    if (visible) setMounted(true);
     const anim = Animated.timing(progress, {
       toValue: visible ? 1 : 0,
       duration: 240,
@@ -2279,7 +2283,7 @@ function CreditRows({ title, addLabel, emptyText, rows, customers, temporary, di
 }) {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<boolean[]>(() => rows.map(() => false));
-  const headerAway = useHeaderScrolledAway(rows.length > 0, scrollTick);
+  const [setCreditHeader, showCreditAdd] = useHeaderScrolledAway(rows.length > 0, scrollTick);
   const total = rows.reduce((sum, row) => sum + (Number.isFinite(row.amount) ? row.amount : 0), 0);
   const q = search.trim().toLowerCase();
   const patch = (index: number, value: Partial<Credit>) => onChange(rows.map((r, i) => i === index ? { ...r, ...value } : r));
@@ -2293,20 +2297,23 @@ function CreditRows({ title, addLabel, emptyText, rows, customers, temporary, di
     return [{ row, i }];
   });
 
-  useEffect(() => {
+  const [seenSeal, setSeenSeal] = useState(seal);
+  const [seenLength, setSeenLength] = useState(rows.length);
+  if (seal !== seenSeal) {
+    setSeenSeal(seal);
+    setSeenLength(rows.length);
     setEditing(rows.map(() => false));
-  }, [seal]);
-
-  useEffect(() => {
+  } else if (rows.length !== seenLength) {
+    setSeenLength(rows.length);
     setEditing(current => {
       if (current.length === rows.length) return current;
       if (rows.length > current.length) return [...current, ...Array.from({ length: rows.length - current.length }, () => true)];
       return current.slice(0, rows.length);
     });
-  }, [rows.length]);
+  }
 
   return <View style={entryStyles.lubeSection}>
-    <View ref={headerAway.headerRef} collapsable={false} style={entryStyles.lubeHead}>
+    <View ref={setCreditHeader} collapsable={false} style={entryStyles.lubeHead}>
       <Text style={entryStyles.sectionHeadTitle}>{title}</Text>
       <AddChip label={addLabel} disabled={disabled} onPress={addRow} />
     </View>
@@ -2427,7 +2434,7 @@ function CreditRows({ title, addLabel, emptyText, rows, customers, temporary, di
       </View>;
     })}
     {rows.length && q && !visible.length ? <Text style={entryStyles.emptyHint}>No customers match “{search.trim()}”.</Text> : null}
-    <AddBelow visible={headerAway.showBottomAdd} label={addLabel} disabled={disabled} onPress={addRow} />
+    <AddBelow visible={showCreditAdd} label={addLabel} disabled={disabled} onPress={addRow} />
     {rows.length ? <Stat label="Total" value={money(total)} /> : null}
   </View>;
 }
@@ -2897,15 +2904,7 @@ function DetailsMobile({
       <View style={entryStyles.lubeMetrics}>
         <View style={entryStyles.lubeMetricWide}>
           <Text style={entryStyles.lubeMetricLabel}>Resolved Time</Text>
-          <TextInput
-            accessibilityLabel="Resolved time"
-            value={incident.resolvedTime ?? ""}
-            editable={!disabled}
-            onChangeText={resolvedTime => patchIncident({ resolvedTime })}
-            placeholder="HH:mm"
-            placeholderTextColor={colors.muted}
-            style={[entryStyles.lubeMetricInput, disabled ? entryStyles.lubeMetricInputDisabled : null]}
-          />
+          <TimeField label="Resolved time" hideLabel compact allowEmpty disabled={disabled} value={incident.resolvedTime ?? ""} onChange={resolvedTime => patchIncident({ resolvedTime })} />
         </View>
         <View style={entryStyles.lubeMetricWide}>
           <Text style={entryStyles.lubeMetricLabel}>Resolved By</Text>
@@ -2983,15 +2982,7 @@ function DetailsMobile({
         </View>
         <View style={entryStyles.lubeMetricWide}>
           <Text style={entryStyles.lubeMetricLabel}>Handover Time</Text>
-          <TextInput
-            accessibilityLabel="Handover time"
-            value={handover.time ?? ""}
-            editable={!disabled}
-            onChangeText={time => patchHandover({ time })}
-            placeholder="HH:mm"
-            placeholderTextColor={colors.muted}
-            style={[entryStyles.lubeMetricInput, disabled ? entryStyles.lubeMetricInputDisabled : null]}
-          />
+          <TimeField label="Handover time" hideLabel compact allowEmpty disabled={disabled} value={handover.time ?? ""} onChange={time => patchHandover({ time })} />
         </View>
       </View>
       <TextInput
@@ -3093,8 +3084,8 @@ function ExpensesMobile({
 }) {
   const [editing, setEditing] = useState<boolean[]>(() => expenses.map(() => false));
   const [adjustEditing, setAdjustEditing] = useState<boolean[]>(() => adjustments.map(() => false));
-  const expenseAway = useHeaderScrolledAway(expenses.length > 0, scrollTick);
-  const adjustAway = useHeaderScrolledAway(adjustments.length > 0, scrollTick);
+  const [setExpenseHeader, showExpenseAdd] = useHeaderScrolledAway(expenses.length > 0, scrollTick);
+  const [setAdjustHeader, showAdjustAdd] = useHeaderScrolledAway(adjustments.length > 0, scrollTick);
   const categoryOpts = (category: string) => {
     const withIcons = categoryOptions.map(o => {
       const visual = expenseCategoryVisual(o.value);
@@ -3105,26 +3096,33 @@ function ExpensesMobile({
     return [{ label: category, value: category, icon: visual.icon, iconColor: visual.fg }, ...withIcons];
   };
 
-  useEffect(() => {
+  const [seenSeal, setSeenSeal] = useState(seal);
+  const [seenExpenseLength, setSeenExpenseLength] = useState(expenses.length);
+  const [seenAdjustLength, setSeenAdjustLength] = useState(adjustments.length);
+  if (seal !== seenSeal) {
+    setSeenSeal(seal);
+    setSeenExpenseLength(expenses.length);
+    setSeenAdjustLength(adjustments.length);
     setEditing(expenses.map(() => false));
     setAdjustEditing(adjustments.map(() => false));
-  }, [seal]);
-
-  useEffect(() => {
-    setEditing(current => {
-      if (current.length === expenses.length) return current;
-      if (expenses.length > current.length) return [...current, ...Array.from({ length: expenses.length - current.length }, () => true)];
-      return current.slice(0, expenses.length);
-    });
-  }, [expenses.length]);
-
-  useEffect(() => {
-    setAdjustEditing(current => {
-      if (current.length === adjustments.length) return current;
-      if (adjustments.length > current.length) return [...current, ...Array.from({ length: adjustments.length - current.length }, () => true)];
-      return current.slice(0, adjustments.length);
-    });
-  }, [adjustments.length]);
+  } else {
+    if (expenses.length !== seenExpenseLength) {
+      setSeenExpenseLength(expenses.length);
+      setEditing(current => {
+        if (current.length === expenses.length) return current;
+        if (expenses.length > current.length) return [...current, ...Array.from({ length: expenses.length - current.length }, () => true)];
+        return current.slice(0, expenses.length);
+      });
+    }
+    if (adjustments.length !== seenAdjustLength) {
+      setSeenAdjustLength(adjustments.length);
+      setAdjustEditing(current => {
+        if (current.length === adjustments.length) return current;
+        if (adjustments.length > current.length) return [...current, ...Array.from({ length: adjustments.length - current.length }, () => true)];
+        return current.slice(0, adjustments.length);
+      });
+    }
+  }
 
   const addExpense = () => {
     if (disabled) return;
@@ -3144,7 +3142,7 @@ function ExpensesMobile({
 
   return <View style={entryStyles.lubeSection}>
     <View style={entryStyles.payBlock}>
-      <View ref={expenseAway.headerRef} collapsable={false} style={entryStyles.lubeHead}>
+      <View ref={setExpenseHeader} collapsable={false} style={entryStyles.lubeHead}>
         <Text style={entryStyles.sectionHeadTitle}>Shift Expenses</Text>
         <AddChip label="Add" disabled={disabled} onPress={addExpense} />
       </View>
@@ -3254,11 +3252,11 @@ function ExpensesMobile({
           </View> : null}
         </View>;
       })}
-      <AddBelow visible={expenseAway.showBottomAdd} label="Add expense" disabled={disabled} onPress={addExpense} />
+      <AddBelow visible={showExpenseAdd} label="Add expense" disabled={disabled} onPress={addExpense} />
     </View>
 
     <View style={entryStyles.payBlock}>
-      <View ref={adjustAway.headerRef} collapsable={false} style={entryStyles.lubeHead}>
+      <View ref={setAdjustHeader} collapsable={false} style={entryStyles.lubeHead}>
         <Text style={entryStyles.sectionHeadTitle}>Cash Adjustment</Text>
         <AddChip label="Add" disabled={adjustDisabled} onPress={addAdjustment} />
       </View>
@@ -3380,7 +3378,7 @@ function ExpensesMobile({
           </View> : null}
         </View>;
       })}
-      <AddBelow visible={adjustAway.showBottomAdd} label="Add cash adjustment" disabled={adjustDisabled} onPress={addAdjustment} />
+      <AddBelow visible={showAdjustAdd} label="Add cash adjustment" disabled={adjustDisabled} onPress={addAdjustment} />
     </View>
   </View>;
 }
@@ -3478,26 +3476,27 @@ function PaymentsMobile({
   const received = roundPay(PAY_SUMMARY.reduce((sum, item) => sum + (Number(displayTotals[item.code]) || 0), 0));
   const tabRows = payments.flatMap((p, i) => p.mode === tab ? [{ p, i }] : []);
   const tabTotal = roundPay(tabRows.reduce((sum, { p }) => sum + (Number(p.amount) || 0), 0));
-  const breakdownAway = useHeaderScrolledAway(tabRows.length > 0, scrollTick);
-  const receiptAway = useHeaderScrolledAway(cashReceipts.length > 0, scrollTick);
+  const [setBreakdownHeader, showBreakdownAdd] = useHeaderScrolledAway(tabRows.length > 0, scrollTick);
+  const [setReceiptHeader, showReceiptAdd] = useHeaderScrolledAway(cashReceipts.length > 0, scrollTick);
 
-  useEffect(() => {
+  const [seenSeal, setSeenSeal] = useState(seal);
+  const [seenLength, setSeenLength] = useState(payments.length);
+  if (seal !== seenSeal) {
+    setSeenSeal(seal);
+    setSeenLength(payments.length);
     setEditing(payments.map(() => false));
-  }, [seal]);
-
-  useEffect(() => {
+  } else if (payments.length !== seenLength) {
+    setSeenLength(payments.length);
     setEditing(current => {
       if (current.length === payments.length) return current;
       if (payments.length > current.length) return [...current, ...Array.from({ length: payments.length - current.length }, () => true)];
       return current.slice(0, payments.length);
     });
-  }, [payments.length]);
+  }
 
   const breakdownKeys = uniqueBreakdown.map(m => m.value).join(",");
-  useEffect(() => {
-    const keys = breakdownKeys ? breakdownKeys.split(",") : [];
-    if (keys.length && !keys.includes(tab)) setTab(keys[0]!);
-  }, [tab, breakdownKeys]);
+  const breakdownOptions = breakdownKeys ? breakdownKeys.split(",") : [];
+  if (breakdownOptions.length && !breakdownOptions.includes(tab)) setTab(breakdownOptions[0]!);
 
   function applyPayments(next: Payment[]) {
     onPayments(next);
@@ -3550,7 +3549,7 @@ function PaymentsMobile({
     </View>
 
     <View style={entryStyles.payBlock}>
-      <View ref={receiptAway.headerRef} collapsable={false} style={entryStyles.lubeHead}>
+      <View ref={setReceiptHeader} collapsable={false} style={entryStyles.lubeHead}>
         <View style={entryStyles.flex}>
           <Text style={entryStyles.sectionHeadTitle}>1. Cash received logs</Text>
         </View>
@@ -3641,7 +3640,7 @@ function PaymentsMobile({
         </View>;
       })}
       <AddBelow
-        visible={receiptAway.showBottomAdd && !receiptId}
+        visible={showReceiptAdd && !receiptId}
         label="Add cash received"
         disabled={!canCashReceive || writeBusy}
         onPress={openCashReceived}
@@ -3650,7 +3649,7 @@ function PaymentsMobile({
     </View>
 
     <View style={entryStyles.payBlock}>
-      <View ref={breakdownAway.headerRef} collapsable={false} style={entryStyles.lubeHead}>
+      <View ref={setBreakdownHeader} collapsable={false} style={entryStyles.lubeHead}>
         <View style={entryStyles.flex}>
           <Text style={entryStyles.sectionHeadTitle}>2. Payment Breakdown</Text>
         </View>
@@ -3789,7 +3788,7 @@ function PaymentsMobile({
             </View> : null}
           </View>;
         })}
-        <AddBelow visible={breakdownAway.showBottomAdd} label="Add" disabled={disabled} onPress={addBreakdown} />
+        <AddBelow visible={showBreakdownAdd} label="Add" disabled={disabled} onPress={addBreakdown} />
         <Stat label={`Total ${modeShortLabel(uniqueBreakdown.find(m => m.value === tab)?.label ?? tab)}`} value={money(tabTotal)} />
       </>}
     </View>
@@ -3850,9 +3849,7 @@ function CashCountModal({
   onApply: (amount: number) => void;
 }) {
   const total = drawerCashFromCounts(qty);
-  return <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-    <View style={entryStyles.cashModal}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" style={entryStyles.helpScrim} onPress={onClose} />
+  return <SheetModal visible={visible} onClose={onClose} closeLabel="Dismiss">
       <View style={entryStyles.cashSheet}>
         <View style={entryStyles.helpHead}>
           <Text style={entryStyles.helpTitle}>{title}</Text>
@@ -3890,6 +3887,5 @@ function CashCountModal({
           </Row>
         </View>
       </View>
-    </View>
-  </Modal>;
+  </SheetModal>;
 }

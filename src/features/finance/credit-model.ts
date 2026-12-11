@@ -5,6 +5,37 @@ import type { Customer, FinanceDoc } from "./shared";
 export type CreditHealth = "healthy" | "watch" | "critical";
 export interface TempCustomer { id: string; name: string; phone: string; vehicle: string; outstanding: number; virtual?: boolean }
 export interface CreditCustomer extends Customer { virtual?: boolean; vehicles?: string[] }
+export interface CreditDriver {
+  id: string;
+  name: string;
+  phone: string;
+  vehicle: string;
+  photoKey?: string;
+  photoId?: string;
+  photoUrl?: string | null;
+  active?: boolean;
+}
+
+export function customerDrivers(account: { profile?: Record<string, unknown> | null } | null | undefined): CreditDriver[] {
+  const raw = account?.profile?.drivers;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item, index) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as Record<string, unknown>;
+    const name = String(row.name ?? "").trim();
+    if (!name) return [];
+    return [{
+      id: String(row.id || `driver-${index}`),
+      name,
+      phone: String(row.phone ?? "").trim(),
+      vehicle: String(row.vehicle ?? "").trim().toUpperCase(),
+      photoKey: typeof row.photoKey === "string" ? row.photoKey : undefined,
+      photoId: typeof row.photoId === "string" ? row.photoId : undefined,
+      photoUrl: typeof row.photoUrl === "string" ? row.photoUrl : null,
+      active: row.active !== false,
+    }];
+  });
+}
 
 export function creditHealthOf(outstanding: number, limit: number): CreditHealth {
   const used = limit > 0 ? outstanding / limit : 0;

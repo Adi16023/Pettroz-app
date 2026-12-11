@@ -3,11 +3,17 @@ import { useResource, useWrite } from "../../core/query";
 import type { Equipment, Product } from "../../core/types";
 import { money, numberInput, required, validDate } from "../../core/format";
 import { messageOf } from "../../core/api";
-import { Button, ErrorNotice, Field, KpiCard, KpiGrid, Label, Screen, Stat, Tabs } from "../../ui";
-import { type Bank, type Draft, type FinanceDoc, type Vendor, DeleteAction, DocCard, DocDetail, Form, ResourceStatus, amountField,
-  dateField, modeField, newDocument, noteField, options, ready, round2, sum, useDocs, useFinance } from "./shared";
+import { DeskSearch, Empty, FilterChips, FilterDate, KpiCard, KpiGrid, Label, QuickActions, Screen, Stat } from "../../ui";
+import { type Bank, type Draft, type FinanceDoc, type Vendor, Form, ResourceStatus, amountField,
+  dateField, modeField, newDocument, noteField, options, ready, round2, sum, useDocs, useFinance, useLocalBack } from "./shared";
 import { klAsLitres } from "./fuel-stock";
 import { postPurchaseBatch, purchaseDraftLines, purchasePayload, unpackPurchaseNote } from "./purchase-model";
+import {
+  PurchaseCard, PurchaseDetail, PurchaseSectionTabs,
+  orderOpen, purchaseDay, purchasePartial, purchaseProducts, purchaseUnpaid,
+  type PurchaseTab,
+} from "./purchase-sections";
+
 export function PurchasesScreen() {
   const { path, outletId, dealer } = useFinance();
   const resource = useDocs("purchase,purchase_order,payment,receipt");
@@ -17,18 +23,27 @@ export function PurchasesScreen() {
   const banks = useResource<Bank[]>(path("/api/bank-accounts"));
   const queries = [resource, vendors, products, tanks, banks];
   const write = useWrite();
-  const [tab, setTab] = useState("all"), [search, setSearch] = useState("");
+  const [tab, setTab] = useState<PurchaseTab>("overview"), [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [vendorFilter, setVendorFilter] = useState("all");
+  const [productFilter, setProductFilter] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [selected, setSelected] = useState<FinanceDoc | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [lockType, setLockType] = useState(false);
   const [paymentDraft, setPaymentDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const postedLines = useRef(0);
   const [postedCount, setPostedCount] = useState(0);
-  function edit(doc?: FinanceDoc) {
+  useLocalBack(selected && !draft && !paymentDraft ? () => { setSelected(null); setError(null); } : null);
+  function edit(doc?: FinanceDoc, type: "fuel" | "shop" | "order" = "fuel", lock = false) {
     postedLines.current = 0; setPostedCount(0);
     setSelected(doc ?? null);
+    setLockType(!doc && lock);
     const line = [...(doc?.lines ?? [])].sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""))[0];
-    const fuel = doc ? doc.kind !== "purchase_order" && doc.category !== "lube" : true;
+    const fuel = doc ? doc.kind !== "purchase_order" && doc.category !== "lube" : type === "fuel";
     const qtyKl = line?.qty ?? 0;
     const receivedKl = line?.qtyReceived ?? line?.qty ?? 0;
     setDraft(doc ? { ...newDocument(), ...unpackPurchaseNote(doc.note), type: doc.kind === "purchase_order" ? "order" : doc.category === "lube" ? "shop" : "fuel",
@@ -37,7 +52,7 @@ export function PurchasesScreen() {
       qty: String(fuel ? klAsLitres(qtyKl) : qtyKl),
       received: String(fuel ? klAsLitres(receivedKl) : receivedKl),
       rate: String(line?.rate ?? 0), amount: String(doc.net), pay: doc.mode || "credit" }
-      : { ...newDocument(), type: "fuel", vendor: "", docNo: "", dueDate: "", product: "", qty: "", received: "", rate: "", sellingPrice: "", gst: "", pay: "credit", bank: "", lineCount: "1" });
+      : { ...newDocument(), type, vendor: "", docNo: "", dueDate: "", product: "", qty: "", received: "", rate: "", sellingPrice: "", gst: "", pay: "credit", bank: "", lineCount: "1" });
   }
   function payment(doc?: FinanceDoc) {
     setPaymentDraft({ ...newDocument(), entry: "payment", vendor: doc?.reference || doc?.partyName || "", reference: "",
@@ -53,13 +68,16 @@ export function PurchasesScreen() {
         category: values.entry === "refund" ? "vendor_refund" : "supplier", status: values.entry === "refund" ? "completed" : "paid",
         docDate: validDate(values.docDate), partyName: required(values.vendor, "Vendor"), amount, net: amount, mode: values.mode,
         reference: values.reference.trim() || null, note: values.note.trim() });
-      setPaymentDraft(null); setSelected(null); setTab("payments");
+      setPaymentDraft(null); setSelected(null); setTab("overview"); setTypeFilter("payments");
     }}>{() => <Label muted>This records a separate vendor transaction. It does not mark a purchase invoice paid or allocate a payment across invoices.</Label>}</Form>;
   if (draft) {
     const listed = (products.data ?? []).filter(product => selected || product.active !== false);
-    const productOptions = listed.map(product => ({ label: `${product.name} (${product.kind === "fuel" ? "fuel" : product.unit || product.kind})`, value: product.name }));
+    const productOptions = listed
+      .filter(product => !lockType || (draft.type === "fuel" ? product.kind === "fuel" : draft.type === "shop" ? product.kind !== "fuel" : true))
+      .map(product => ({ label: `${product.name} (${product.kind === "fuel" ? "fuel" : product.unit || product.kind})`, value: product.name }));
     const vendorOptions = (vendors.data ?? []).map(vendor => ({ label: vendor.name, value: vendor.name }));
-    return <Form title={selected ? "Edit purchase" : "Create purchase / order"} initial={draft} busy={write.busy} onCancel={() => setDraft(null)}
+    const formTitle = selected ? "Edit purchase" : draft.type === "shop" ? "Add lube / product purchase" : draft.type === "order" ? "Add purchase order" : "Add fuel purchase";
+    return <Form title={formTitle} initial={draft} busy={write.busy} onCancel={() => { setDraft(null); setLockType(false); }}
       editLocked={postedCount > 0}
       repeat={!selected ? { countKey: "lineCount", fields: [
         { key: "product", label: "Existing product", options: productOptions },
@@ -73,7 +91,7 @@ export function PurchasesScreen() {
       ] } : undefined}
       attachment={{ outletId, kind: "purchase", idKey: "fileId", nameKey: "fileName" }}
       fields={[
-        ...(!selected ? [{ key: "type", label: "Purchase type", options: [{ label: "Fuel purchase (litres)", value: "fuel" }, { label: "Lube / shop purchase", value: "shop" }, { label: "Purchase order", value: "order" }] }] : []),
+        ...(!selected && !lockType ? [{ key: "type", label: "Purchase type", options: [{ label: "Fuel purchase (litres)", value: "fuel" }, { label: "Lube / shop purchase", value: "shop" }, { label: "Purchase order", value: "order" }] }] : []),
         dateField, { key: "vendor", label: "Vendor", options: vendorOptions.some(option => option.value === draft.vendor) || !draft.vendor ? vendorOptions : [{ label: draft.vendor, value: draft.vendor }, ...vendorOptions] },
         { key: "docNo", label: "Invoice / order number" }, { key: "dueDate", label: "Expected delivery / due date (optional YYYY-MM-DD)" },
         { key: "product", label: "Existing product", options: productOptions.some(option => option.value === draft.product) || !draft.product ? productOptions : [{ label: draft.product, value: draft.product }, ...productOptions] },
@@ -105,7 +123,7 @@ export function PurchasesScreen() {
             throw new Error(`${postedLines.current} of ${values.lineCount} products saved. ${messageOf(failure)} Retry Save to continue only the remaining products; saved products will not be posted again. An interrupted network response can be ambiguous—check the purchase register before retrying.`);
           }
         }
-        setDraft(null); setSelected(null);
+        setDraft(null); setSelected(null); setLockType(false);
       }}>{values => <><Stat label={selected ? "Suggested base (before GST)" : "Invoice total (all products)"}
         value={money(selected ? round2((Number(values.qty) || 0) * (Number(values.rate) || 0))
           : Array.from({ length: Number(values.lineCount) || 1 }, (_, index) => Number(values[`line${index}.amount`]) || 0).reduce((a, b) => a + b, 0))} />
@@ -119,33 +137,100 @@ export function PurchasesScreen() {
     try { await write.save(`/api/documents/${selected.id}`, { status: "sent" }, "PATCH"); setSelected(null); }
     catch (failure) { setError(messageOf(failure)); }
   }
-  if (selected) return <DocDetail doc={selected} onBack={() => { setSelected(null); setError(null); }}>
-    <ErrorNotice message={error} />
-    {dealer ? <>
-      {["purchase", "purchase_order"].includes(selected.kind) ? <Button title="Edit" onPress={() => edit(selected)} /> : null}
-      {selected.kind === "purchase" ? <Button title="Record vendor payment / refund" variant="secondary" onPress={() => payment(selected)} /> : null}
-      {selected.kind === "purchase_order" && selected.status === "draft" ? <Button title="Mark order sent" busy={write.busy} onPress={() => { void markSent(); }} /> : null}
-      <DeleteAction busy={write.busy} onDelete={async reason => { await write.save(`/api/documents/${selected.id}`, { reason }, "DELETE"); setSelected(null); }} />
-    </> : null}
-  </DocDetail>;
-  const purchaseBooks = (resource.data ?? []).filter(doc => ["purchase", "purchase_order"].includes(doc.kind)
-    || (doc.kind === "payment" && doc.category === "supplier") || (doc.kind === "receipt" && doc.category === "vendor_refund"));
-  const rows = purchaseBooks.filter(doc => (tab === "payments" ? ["payment", "receipt"].includes(doc.kind)
-    : ["purchase", "purchase_order"].includes(doc.kind) && (tab === "all" || (tab === "orders" ? doc.kind === "purchase_order" : tab === "shop" ? doc.category === "lube" : doc.kind === "purchase" && doc.category !== "lube")))
-    && `${doc.docNo} ${doc.reference} ${doc.partyName} ${doc.lines.map(line => line.productName).join(" ")}`.toLowerCase().includes(search.toLowerCase()));
-  return <Screen title="Purchases" subtitle="Receipts, purchase orders and server-managed FIFO stock" refreshing={resource.isFetching}
-    onRefresh={() => queries.forEach(query => { void query.refetch(); })}
-    action={dealer && ready(queries) ? <Button title={tab === "payments" ? "Record" : "Create"} onPress={() => tab === "payments" ? payment() : edit()} /> : undefined}>
+  const live = selected ? (resource.data ?? []).find(doc => doc.id === selected.id) ?? selected : null;
+  if (live) return <PurchaseDetail doc={live} dealer={dealer} error={error} busy={write.busy}
+    onEdit={() => edit(live)} onPay={() => payment(live)} onSent={() => { void markSent(); }}
+    onDelete={async reason => { await write.save(`/api/documents/${live.id}`, { reason }, "DELETE"); setSelected(null); }} />;
+
+  const docs = resource.data ?? [];
+  const purchases = docs.filter(doc => doc.kind === "purchase");
+  const fuelDocs = purchases.filter(doc => doc.category !== "lube");
+  const shopDocs = purchases.filter(doc => doc.category === "lube");
+  const orders = docs.filter(doc => doc.kind === "purchase_order");
+  const payments = docs.filter(doc => (doc.kind === "payment" && doc.category === "supplier") || (doc.kind === "receipt" && doc.category === "vendor_refund"));
+  const recent = [...fuelDocs, ...shopDocs];
+  const query = search.trim().toLowerCase();
+  const matchesSearch = (doc: FinanceDoc) => `${doc.docNo} ${doc.reference} ${doc.partyName} ${purchaseProducts(doc).join(" ")} ${doc.note ?? ""}`.toLowerCase().includes(query);
+  const matchesStatus = (doc: FinanceDoc) => {
+    if (status === "all") return true;
+    if (status === "unpaid") return doc.kind === "purchase" && purchaseUnpaid(doc.status);
+    if (status === "partial") return purchasePartial(doc.status);
+    if (status === "paid") return !purchaseUnpaid(doc.status) && !purchasePartial(doc.status);
+    return doc.status === status;
+  };
+  const byDate = (a: FinanceDoc, b: FinanceDoc) => purchaseDay(b).localeCompare(purchaseDay(a)) || String(b.docNo ?? "").localeCompare(String(a.docNo ?? ""));
+  const vendorNames = Array.from(new Set([...recent, ...orders, ...payments].map(doc => doc.reference || doc.partyName || "").filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  const productNames = Array.from(new Set(recent.flatMap(purchaseProducts))).sort((a, b) => a.localeCompare(b));
+  const overviewSource = typeFilter === "payments" ? payments
+    : typeFilter === "fuel" ? fuelDocs
+    : typeFilter === "shop" ? shopDocs
+    : typeFilter === "orders" ? orders
+    : [...recent, ...orders, ...payments];
+  const rows = (tab === "overview" ? overviewSource : orders).filter(doc => {
+      if (!matchesSearch(doc)) return false;
+      if (tab !== "orders" && !matchesStatus(doc)) return false;
+      if (tab === "orders" && status !== "all" && doc.status !== status) return false;
+      if (tab !== "overview") return true;
+      const day = purchaseDay(doc);
+      if (fromDate && day < fromDate) return false;
+      if (toDate && day > toDate) return false;
+      if (vendorFilter !== "all" && (doc.reference || doc.partyName) !== vendorFilter) return false;
+      if (productFilter !== "all" && !purchaseProducts(doc).includes(productFilter)) return false;
+      return true;
+    }).sort(byDate);
+
+  const fuelAmt = sum(fuelDocs, doc => doc.net);
+  const shopAmt = sum(shopDocs, doc => doc.net);
+  const unpaidCount = recent.filter(doc => purchaseUnpaid(doc.status)).length;
+  const openOrders = orders.filter(doc => orderOpen(doc.status)).length;
+
+  return <Screen title="Purchases" subtitle="Fuel and shop purchases. Received quantity updates stock."
+    refreshing={resource.isFetching}
+    onRefresh={() => queries.forEach(item => { void item.refetch(); })}>
     <ResourceStatus queries={queries} />
-    {ready(queries) ? <><KpiGrid>
-      <KpiCard featured label="Total purchases" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" ? doc.net : 0))} icon="truck" />
-      <KpiCard label="Fuel purchases" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" && doc.category !== "lube" ? doc.net : 0))} icon="fuel" wash="fuel" />
-      <KpiCard label="Lube / product" value={money(sum(resource.data ?? [], doc => doc.kind === "purchase" && doc.category === "lube" ? doc.net : 0))} icon="oil" wash="shop" />
-      <KpiCard label="Unpaid bills" value={String((resource.data ?? []).filter(doc => doc.kind === "purchase" && doc.status !== "paid").length)} icon="bill" wash="alert" />
-    </KpiGrid>
-      <Tabs value={tab} options={options(["all", "fuel", "shop", "orders", "payments"])} onChange={setTab} />
-      <Field label="Search invoices / vendors / products" value={search} onChangeText={setSearch} />
-      {!rows.length ? <Label muted>No matching purchases.</Label> : rows.map(doc => <DocCard key={doc.id} doc={doc} onPress={() => setSelected(doc)} />)}
+    {ready(queries) ? <>
+      <PurchaseSectionTabs value={tab} onChange={value => { setTab(value); setSearch(""); setStatus("all"); }} />
+      {tab === "overview" ? <KpiGrid>
+        <KpiCard featured label="Total purchases" value={money(fuelAmt + shopAmt)} icon="truck" />
+        <KpiCard label="Fuel purchases" value={money(fuelAmt)} icon="fuel" wash="fuel" />
+        <KpiCard label="Lube / product" value={money(shopAmt)} icon="oil" wash="shop" />
+        <KpiCard label="POS" value={String(openOrders)} icon="clipboard-list" wash="pos" hint="Open purchase orders" />
+        <KpiCard label="Unpaid bills" value={String(unpaidCount)} icon="bill" wash="alert" trend={{ tone: unpaidCount ? "warn" : "ok", label: unpaidCount ? "Due" : "Clear" }} />
+      </KpiGrid> : null}
+      {tab === "orders" ? <KpiGrid>
+        <KpiCard featured label="Purchase orders" value={String(orders.length)} icon="clipboard-list" />
+        <KpiCard label="POS" value={String(openOrders)} icon="truck" wash="pos" hint="Open purchase orders" />
+        <KpiCard label="Order value" value={money(sum(orders, doc => doc.net))} icon="cash" wash="credit" />
+      </KpiGrid> : null}
+      {dealer && tab === "overview" ? <QuickActions items={[
+        { label: "Fuel purchase", icon: "fuel", onPress: () => edit(undefined, "fuel", true) },
+        { label: "Lube / product", icon: "oil", onPress: () => edit(undefined, "shop", true) },
+        { label: "Purchase order", icon: "clipboard-list", onPress: () => edit(undefined, "order", true) },
+        { label: "Vendor payment", icon: "cash", onPress: () => payment() },
+      ]} /> : null}
+      {dealer && tab === "orders" ? <QuickActions items={[
+        { label: "Purchase order", icon: "clipboard-list", onPress: () => edit(undefined, "order", true) },
+      ]} /> : null}
+      <DeskSearch value={search} onChangeText={setSearch} placeholder="Search invoices, vendors or products" />
+      {tab === "overview" ? <>
+        <FilterDate label="From" value={fromDate} onChange={setFromDate} />
+        <FilterDate label="To" value={toDate} onChange={setToDate} />
+      </> : null}
+      {tab !== "orders" ? <FilterChips label="Payment" value={status} onChange={setStatus} options={[
+        { value: "all", label: "All payment status" }, { value: "unpaid", label: "Unpaid" }, { value: "partial", label: "Partially paid" }, { value: "paid", label: "Paid" },
+      ]} /> : null}
+      {tab === "orders" ? <FilterChips label="Status" value={status} onChange={setStatus} options={[
+        { value: "all", label: "Any status" }, { value: "draft", label: "Draft" }, { value: "sent", label: "Sent" }, { value: "received", label: "Received" }, { value: "cancelled", label: "Cancelled" },
+      ]} /> : null}
+      {tab === "overview" ? <>
+        <FilterChips label="Type" value={typeFilter} onChange={setTypeFilter} options={[
+          { value: "all", label: "All types" }, { value: "fuel", label: "Fuel" }, { value: "shop", label: "Lube / product" }, { value: "orders", label: "Purchase orders" }, { value: "payments", label: "Vendor payments" },
+        ]} />
+        <FilterChips label="Vendor" value={vendorFilter} onChange={setVendorFilter} options={[{ value: "all", label: "All vendors" }, ...vendorNames.map(name => ({ value: name, label: name }))]} />
+        <FilterChips label="Product" value={productFilter} onChange={setProductFilter} options={[{ value: "all", label: "All products" }, ...productNames.map(name => ({ value: name, label: name }))]} />
+      </> : null}
+      {rows.map(doc => <PurchaseCard key={doc.id} doc={doc} onPress={() => { setSelected(doc); setError(null); }} />)}
+      {!rows.length ? <Empty text={tab === "orders" ? "No purchase orders match these filters." : "No matching purchases."} /> : null}
     </> : null}
   </Screen>;
 }

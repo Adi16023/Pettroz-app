@@ -1,14 +1,23 @@
-import React, { useState } from "react";
-import { Alert, Share } from "react-native";
+import React, { useRef, useState } from "react";
+import { Alert, Dimensions, Modal, Pressable, Share, StyleSheet, View } from "react-native";
+import * as DocumentPicker from "expo-document-picker";
+import { File } from "expo-file-system";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
-import { scoped } from "../../core/api";
-import { useResource, useWrite } from "../../core/query";
+import { api, scoped } from "../../core/api";
+import { invalidateWriteEffects, useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { money, quantity, today, validDate, required, numberInput, dateLabel } from "../../core/format";
 import type { Product, Document, Party, Shift } from "../../core/types";
-import { Screen, Section, Row, Label, Field, KpiCard, KpiGrid, Picker, Button, ErrorNotice, Empty, RecordCard, Stat, Badge } from "../../ui";
+import {
+  DateField, DateRangeBar, DeskCard, DeskRow, DeskSearch, Empty, ErrorNotice, Field, FilterChips, TimeField,
+  InfoRows, KpiCard, KpiGrid, Label, Picker, Button, Row, Screen, Section, Stamp, Stat, SummaryList, useDateRange,
+} from "../../ui";
+import { Icon, type IconName } from "../../ui/icon";
+import { Text } from "../../ui/typography";
+import { colors, surface } from "../../ui/theme";
 import { FormActions, Numeric, QueryState, managers, permitted, useClock, useFeedback, useFormBack } from "./common";
+import { isShopSale, LubeProductCard, LubeSaleDetail, LubeSalesPanel, LubeSectionTabs, LubeStockDetail, LubeStockPanel, LubeTopSellers, ProductMark, type LubeTab, type StockView } from "./lube-sections";
 import { modeOptions, useModes, type ShiftDetail } from "./shifts";
 import { publicBillLink } from "./public-bill";
 
@@ -27,11 +36,12 @@ export function BillingScreen() {
   const [form, setForm] = useState(false);
   const [selected, setSelected] = useState<Bill | null>(null);
   const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
   const write = useWrite();
   const feedback = useFeedback();
   const [sharing, setSharing] = useState(false);
   const canWrite = permitted(user, "invoice_generation");
-  const back = useFormBack(() => setSelected(null), false, write.busy || sharing, !!selected);
+  useFormBack(() => setSelected(null), false, write.busy || sharing, !!selected);
   async function cancel(bill: Bill) {
     try {
       const saved = await write.save<Bill>(`/api/billing/${bill.id}/cancel`, { outletId }, "PATCH");
@@ -80,24 +90,54 @@ export function BillingScreen() {
       gstRate: selected.gstRate ?? query.data?.gstRate,
       pricesIncludeGst: query.data?.pricesIncludeGst,
     });
-    return <Screen title={selected.billNo} action={<Button title="Back" variant="secondary" onPress={back} />}>
+    return <Screen title={selected.billNo}>
     <ErrorNotice message={feedback.error ?? write.error} />{feedback.notice && <Label>{feedback.notice}</Label>}
-    <Section><Badge label={selected.cancelledAt ? "Cancelled" : "Issued"} /><Label>{new Date(selected.billedAt).toLocaleString()}</Label><Label>{selected.customerName || "Walk-in customer"} · {selected.vehicleNo || "No vehicle"}</Label><Label>{selected.mobile || "No mobile"} · {selected.paymentMode}</Label><Label>Nozzle: {selected.pumpNozzle || "—"} · Attendant: {selected.attendant || "—"}</Label></Section>
-    {selected.lines.map((l, i) => <RecordCard key={i} title={l.fuel} subtitle={`${l.kind === "product" ? "Product" : "Fuel"} · ${quantity(l.qty)} × ${money(l.rate)}`}><Label>Discount {money(l.discount)} · {money(l.amount)}</Label></RecordCard>)}
-    {tax.showBreakup ? <Section title="GST breakup"><Stat label="Subtotal" value={money(tax.subtotal)} /><Stat label="Taxable (products only)" value={money(tax.taxable)} /><Stat label={`CGST @ ${tax.rate / 2}%`} value={money(tax.cgst)} /><Stat label={`SGST @ ${tax.rate / 2}%`} value={money(tax.sgst)} /></Section> : null}
-    <Stat label="Bill total" value={money(tax.grand)} />
+    <DeskCard title={selected.cancelledAt ? "Cancelled" : "Issued"} hint={new Date(selected.billedAt).toLocaleString()}>
+      <InfoRows rows={[
+        { label: "Customer", value: selected.customerName || "Walk-in customer" },
+        { label: "Vehicle", value: selected.vehicleNo || "No vehicle" },
+        { label: "Mobile", value: selected.mobile || "No mobile" },
+        { label: "Payment", value: selected.paymentMode },
+        { label: "Nozzle", value: selected.pumpNozzle || "—" },
+        { label: "Attendant", value: selected.attendant || "—" },
+      ]} />
+    </DeskCard>
+    {selected.lines.map((l, i) => <DeskRow key={i} title={l.fuel} subtitle={`${l.kind === "product" ? "Product" : "Fuel"} · ${quantity(l.qty)} × ${money(l.rate)}`}
+      meta={`Discount ${money(l.discount)}`} amount={money(l.amount)} />)}
+    {tax.showBreakup ? <DeskCard title="GST breakup"><SummaryList rows={[
+      { label: "Subtotal", value: money(tax.subtotal) },
+      { label: "Taxable (products only)", value: money(tax.taxable) },
+      { label: `CGST @ ${tax.rate / 2}%`, value: money(tax.cgst) },
+      { label: `SGST @ ${tax.rate / 2}%`, value: money(tax.sgst) },
+    ]} footer={{ label: "Bill total", value: money(tax.grand) }} /></DeskCard> : <Stat label="Bill total" value={money(tax.grand)} />}
     <Button title="Share PDF bill" busy={sharing} onPress={() => { void shareBill(selected); }} />
     {!selected.cancelledAt && <Button title="Share public bill link" variant="secondary" busy={sharing} onPress={() => { void shareLink(selected); }} />}
     {!selected.cancelledAt && canWrite && <Button title="Cancel bill" variant="danger" busy={write.busy} onPress={() => Alert.alert("Cancel bill?", "The saved bill will remain in history marked cancelled. Public links stop working.", [{ text: "Keep bill", style: "cancel" }, { text: "Cancel bill", style: "destructive", onPress: () => { void cancel(selected); } }])} />}
   </Screen>;
   }
-  const rows = (query.data?.bills ?? []).filter(b => `${b.billNo} ${b.customerName ?? ""} ${b.vehicleNo ?? ""} ${b.mobile ?? ""}`.toLowerCase().includes(search.toLowerCase()));
+  const rows = (query.data?.bills ?? []).filter(b => {
+    if (status === "issued" && b.cancelledAt) return false;
+    if (status === "cancelled" && !b.cancelledAt) return false;
+    if (status !== "all" && status !== "issued" && status !== "cancelled" && b.paymentMode !== status) return false;
+    return `${b.billNo} ${b.customerName ?? ""} ${b.vehicleNo ?? ""} ${b.mobile ?? ""}`.toLowerCase().includes(search.toLowerCase());
+  });
+  const modes = [...new Set((query.data?.bills ?? []).map(b => b.paymentMode).filter(Boolean))];
   return <Screen title="Billing" subtitle="Latest 200 server bills. Customer bills are separate from sales accounting and do not post a sale."
     action={canWrite ? <Button title="New bill" disabled={!query.data} onPress={() => setForm(true)} /> : undefined}
     refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); }}>
-    <QueryState query={query} /><Field label="Search bills / vehicle / mobile" value={search} onChangeText={setSearch} />
-    {query.data && <Label>Next bill: {query.data.nextBillNo}</Label>}
-    {rows.map(b => <RecordCard key={b.id} title={`${b.billNo} · ${money(b.total)}`} subtitle={`${dateLabel(b.billedAt)} · ${b.customerName || "Walk-in"} · ${b.vehicleNo ?? ""}`} badge={b.cancelledAt ? "Cancelled" : b.paymentMode} onPress={() => { feedback.setError(null); feedback.setNotice(null); setSelected(b); }} />)}
+    <QueryState query={query} />
+    <KpiGrid>
+      <KpiCard featured label="Bills" value={String(rows.length)} icon="receipt-outline" />
+      <KpiCard label="Issued value" value={money(rows.filter(b => !b.cancelledAt).reduce((n, b) => n + b.total, 0))} icon="banknote" wash="cash" />
+    </KpiGrid>
+    <DeskSearch value={search} onChangeText={setSearch} placeholder="Search bill, vehicle or mobile" />
+    <FilterChips value={status} onChange={setStatus} options={[
+      { value: "all", label: "All" }, { value: "issued", label: "Issued" }, { value: "cancelled", label: "Cancelled" },
+      ...modes.map(mode => ({ value: mode, label: mode })),
+    ]} />
+    {query.data ? <Label muted>Next bill: {query.data.nextBillNo}</Label> : null}
+    {rows.map(b => <DeskRow key={b.id} title={b.billNo} subtitle={`${dateLabel(b.billedAt)} · ${b.customerName || "Walk-in"} · ${b.vehicleNo ?? ""}`}
+      amount={money(b.total)} badge={b.cancelledAt ? "Cancelled" : b.paymentMode} onPress={() => { feedback.setError(null); feedback.setNotice(null); setSelected(b); }} />)}
     {!query.isLoading && !rows.length && <Empty text="No matching bills." />}
   </Screen>;
 }
@@ -159,9 +199,9 @@ function BillForm({ book, onBack, onSaved }: { book: BillingBook; onBack: () => 
       onSaved(result.bill);
     } catch (error) { feedback.fail(error); }
   }
-  return <Screen title={`New bill · ${book.nextBillNo}`} action={<Button title="Cancel" variant="secondary" onPress={close} />}>
+  return <Screen title={`New bill · ${book.nextBillNo}`}>
     <QueryState query={products} /><QueryState query={modes} /><ErrorNotice message={feedback.error ?? write.error} />
-    <Section><Field label="Date (YYYY-MM-DD)" value={date} onChangeText={change(setDate)} /><Field label="Time (HH:mm, IST)" value={time} onChangeText={change(setTime)} />
+    <Section><DateField label="Date" value={date} onChange={change(setDate)} /><TimeField label="Time (IST)" value={time} onChange={change(setTime)} />
       <Field label="Customer name" value={customer} onChangeText={change(setCustomer)} /><Field label="Vehicle number" value={vehicle} autoCapitalize="characters" onChangeText={change(setVehicle)} /><Field label="Mobile" value={mobile} keyboardType="phone-pad" onChangeText={change(setMobile)} />
       <Picker label="Payment mode" value={payment} options={(modes.data ?? []).filter(m => m.active).map(m => ({ value: m.code, label: m.name }))} onChange={change(setPayment)} />
       <Field label="Pump / nozzle" value={nozzle} onChangeText={change(setNozzle)} /><Field label="Attendant" value={attendant} onChangeText={change(setAttendant)} />
@@ -191,37 +231,47 @@ function BillForm({ book, onBack, onSaved }: { book: BillingBook; onBack: () => 
 
 export function SalesScreen() {
   const { outletId, user } = useSession();
-  const [from, setFrom] = useState(today());
-  const [to, setTo] = useState(today());
-  const [range, setRange] = useState({ from: today(), to: today() });
+  const period = useDateRange("today");
   const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
   const [form, setForm] = useState(false);
   const [selected, setSelected] = useState<Document | null>(null);
   const feedback = useFeedback();
-  const query = useResource<Document[]>(outletId ? scoped(`/api/documents?kind=sale&from=${range.from}&to=${range.to}`, outletId) : null);
-  const close = useFormBack(() => setSelected(null), false, false, !!selected);
+  const query = useResource<Document[]>(outletId ? scoped(`/api/documents?kind=sale&from=${period.from}&to=${period.to}`, outletId) : null);
+  useFormBack(() => setSelected(null), false, false, !!selected);
   const canSell = ["fuel_sales", "lubricant_sales", "fmcg_sales"].some(p => permitted(user, p));
   if (form) return <SaleForm onBack={() => setForm(false)} onSaved={() => { setForm(false); feedback.setNotice("Sale posted."); }} />;
-  if (selected) return <Screen title={selected.docNo || "Sale"} action={<Button title="Back" variant="secondary" onPress={close} />}>
+  if (selected) return <Screen title={selected.docNo || "Sale"}>
     <ErrorNotice message={feedback.error} />
-    <Section><Badge label={selected.status} /><Label>{dateLabel(selected.docDate)} · {selected.mode}</Label><Label>{selected.partyName || "Walk-in"} · {selected.vehicle || "No vehicle"}</Label><Label>Category: {selected.category || "Manual sale"}</Label></Section>
-    {selected.lines.map((l, i) => <RecordCard key={l.id ?? i} title={l.productName || l.description || "Product"} subtitle={`${quantity(l.qty)} × ${money(l.rate)}`}><Label>{money(l.amount)}{l.testQty ? ` · Testing ${quantity(l.testQty)}` : ""}</Label></RecordCard>)}
-    <Section><Label>Reference: {selected.reference || "—"}</Label><Label>{selected.note || "No note"}</Label><Stat label="Net amount" value={money(selected.net)} /></Section>
+    <DeskCard title={selected.status} hint={`${dateLabel(selected.docDate)} · ${selected.mode || "No mode"}`}>
+      <InfoRows rows={[
+        { label: "Customer", value: selected.partyName || "Walk-in" },
+        { label: "Vehicle", value: selected.vehicle || "No vehicle" },
+        { label: "Category", value: selected.category || "Manual sale" },
+        { label: "Reference", value: selected.reference || "—" },
+        { label: "Note", value: selected.note || "No note" },
+      ]} />
+    </DeskCard>
+    {selected.lines.map((l, i) => <DeskRow key={l.id ?? i} title={l.productName || l.description || "Product"} subtitle={`${quantity(l.qty)} × ${money(l.rate)}`}
+      meta={l.testQty ? `Testing ${quantity(l.testQty)}` : undefined} amount={money(l.amount)} />)}
+    <Stat label="Net amount" value={money(selected.net)} />
     {selected.category?.startsWith("shift_") && <Label muted>Edit this generated sale through its shift entry, not as a separate document.</Label>}
   </Screen>;
-  const rows = (query.data ?? []).filter(d => filter === "all" || d.mode === filter);
+  const rows = (query.data ?? []).filter(d => (filter === "all" || d.mode === filter)
+    && `${d.docNo} ${d.partyName} ${d.vehicle} ${d.lines.map(l => l.productName).join(" ")}`.toLowerCase().includes(search.toLowerCase()));
   const posted = rows.filter(d => !["cancelled", "draft", "rejected", "reversed"].includes(d.status));
   return <Screen title="Sales" subtitle="Saved sales ledger; draft shift entries are not posted sales."
     action={canSell ? <Button title="New sale" onPress={() => setForm(true)} /> : undefined} refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); }}>
-    <Section><Field label="From (YYYY-MM-DD)" value={from} onChangeText={setFrom} /><Field label="To (YYYY-MM-DD)" value={to} onChangeText={setTo} />
-      <Button title="Apply dates" variant="secondary" onPress={() => { try { validDate(from); validDate(to); if (from > to) throw new Error("From date must not follow to date."); setRange({ from, to }); feedback.setError(null); } catch (error) { feedback.fail(error); } }} />
-      <Picker label="Tender filter" value={filter} options={[{ value: "all", label: "All" }, ...modeOptions]} onChange={setFilter} /></Section>
+    <DateRangeBar range={period.range} from={period.from} to={period.to} onRange={period.setRange} onFrom={period.setCustomFrom} onTo={period.setCustomTo} />
+    <FilterChips value={filter} onChange={setFilter} options={[{ value: "all", label: "All tenders" }, ...modeOptions]} />
+    <DeskSearch value={search} onChangeText={setSearch} placeholder="Search invoice, customer or product" />
     <ErrorNotice message={feedback.error} />{feedback.notice && <Label>{feedback.notice}</Label>}<QueryState query={query} />
     <KpiGrid>
       <KpiCard featured label="Posted value" value={money(posted.reduce((sum, d) => sum + d.net, 0))} icon="banknote" />
       <KpiCard label="Sales" value={String(posted.length)} icon="fuel" wash="fuel" />
     </KpiGrid>
-    {rows.map(d => <RecordCard key={d.id} title={`${d.docNo || d.partyName || "Walk-in sale"} · ${money(d.net)}`} subtitle={`${dateLabel(d.docDate)} · ${d.mode || "No mode"} · ${d.lines.map(l => l.productName).filter(Boolean).join(", ")}`} badge={d.status} onPress={() => setSelected(d)} />)}
+    {rows.map(d => <DeskRow key={d.id} title={d.docNo || d.partyName || "Walk-in sale"} subtitle={`${dateLabel(d.docDate)} · ${d.mode || "No mode"} · ${d.lines.map(l => l.productName).filter(Boolean).join(", ")}`}
+      amount={money(d.net)} badge={d.status} onPress={() => setSelected(d)} />)}
     {!query.isLoading && !rows.length && <Empty text="No saved sales for these filters." />}
   </Screen>;
 }
@@ -274,10 +324,10 @@ function SaleForm({ onBack, onSaved, preset }: { onBack: () => void; onSaved: ()
       onSaved();
     } catch (error) { feedback.fail(error); }
   }
-  return <Screen title="New sale" action={<Button title="Cancel" variant="secondary" onPress={close} />}>
+  return <Screen title="New sale">
     <QueryState query={products} /><QueryState query={shifts} /><QueryState query={modes} /><QueryState query={shift} /><QueryState query={entry} /><QueryState query={attendance} /><ErrorNotice message={feedback.error ?? write.error} />
     <Section><Picker label="Open shift (required)" value={shiftId} options={(shifts.data ?? []).map(s => ({ value: s.id, label: `${s.label} · ${dateLabel(s.startsAt)}` }))} onChange={change(setShiftId)} />
-      <Field label="Date (YYYY-MM-DD)" value={date} onChangeText={change(setDate)} />
+      <DateField label="Date" value={date} onChange={change(setDate)} />
       <Picker label="Payment mode" value={mode} options={(modes.data ?? []).filter(m => m.active && (m.code !== "credit" || permitted(user, "credit_sale"))).map(m => ({ value: m.code, label: m.name }))} onChange={change(setMode)} />
       <Picker label={mode === "credit" ? "Credit customer (required)" : "Customer (optional)"} value={party} options={[{ value: "", label: "Walk-in" }, ...(people.data ?? []).filter(p => p.active !== false).map(p => ({ value: p.id, label: p.name }))]} onChange={change(setParty)} />
       <Field label="Vehicle" value={vehicle} onChangeText={change(setVehicle)} /><Field label="Reference" value={reference} onChangeText={change(setReference)} /><Field label="Note" value={note} onChangeText={change(setNote)} /></Section>
@@ -293,29 +343,386 @@ function SaleForm({ onBack, onSaved, preset }: { onBack: () => void; onSaved: ()
 export function ProductsScreen() {
   const { user, outletId } = useSession();
   const query = useResource<Product[]>(outletId ? scoped("/api/products", outletId) : null);
+  const documents = useResource<Document[]>(outletId ? scoped("/api/documents?kind=sale,purchase,adjustment", outletId) : null);
   const [selected, setSelected] = useState<Product | null>(null);
+  const [stockView, setStockView] = useState<StockView | null>(null);
+  const [sale, setSale] = useState<Document | null>(null);
+  const [newSale, setNewSale] = useState(false);
+  const [tab, setTab] = useState<LubeTab>("overview");
   const [form, setForm] = useState<"new" | "edit" | "stock" | "sale" | null>(null);
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState("all");
-  const close = useFormBack(() => setSelected(null), false, false, !!selected);
+  const [stock, setStock] = useState("all");
+  useFormBack(() => { if (selected) setSelected(null); else { setSale(null); setStockView(null); } }, false, false, !!selected || !!sale || !!stockView);
+  const canSell = permitted(user, "lubricant_sales") || permitted(user, "fmcg_sales");
   if (form === "new" || form === "edit") return <ProductForm product={form === "edit" ? selected ?? undefined : undefined} onBack={() => setForm(null)} onSaved={() => { setForm(null); setSelected(null); }} />;
   if (form === "stock" && selected) return <StockAdjustment product={selected} onBack={() => setForm(null)} onSaved={() => { setForm(null); setSelected(null); }} />;
   if (form === "sale" && selected) return <SaleForm preset={selected} onBack={() => setForm(null)} onSaved={() => { setForm(null); setSelected(null); }} />;
-  if (selected) return <Screen title={selected.name} action={<Button title="Back" variant="secondary" onPress={close} />}>
-    <Section><Badge label={selected.kind} /><Stat label="On hand" value={`${quantity(selected.onHand)} ${selected.unit ?? ""}`} /><Row><Stat label="Purchase price" value={money(selected.purchasePrice)} /><Stat label="Selling price" value={money(selected.sellingPrice)} /></Row><Label>Minimum stock {quantity(selected.minQty)} · {selected.active === false ? "Inactive" : "Active"}</Label></Section>
-    {selected.stockBatches?.map((b, i) => <RecordCard key={i} title={`Batch ${String(b.id ?? i + 1)}`} subtitle={`Quantity ${quantity(Number(b.quantity))}`}><Label>Cost {money(Number(b.purchasePrice))} · Price {money(Number(b.sellingPrice))}</Label></RecordCard>)}
-    <Section title="Price history">{selected.priceHistory?.map((p, i) => <Label key={i}>{dateLabel(String(p.day))} · Cost {money(Number(p.purchasePrice))} · Selling {money(Number(p.sellingPrice))}</Label>)}{!selected.priceHistory?.length && <Empty text="No saved price history." />}</Section>
-    {managers(user) && <Row><Button title="Edit product / prices" variant="secondary" onPress={() => setForm("edit")} /><Button title="Adjust stock" variant="secondary" onPress={() => setForm("stock")} /></Row>}
-    {selected.active !== false && permitted(user, selected.kind === "fmcg" ? "fmcg_sales" : "lubricant_sales") && <Button title="Sell product" onPress={() => setForm("sale")} />}
-  </Screen>;
-  const rows = (query.data ?? []).filter(p => p.kind !== "fuel" && (kind === "all" || p.kind === kind) && p.name.toLowerCase().includes(search.toLowerCase()));
-  return <Screen title="Lube & products" action={managers(user) ? <Button title="New product" onPress={() => setForm("new")} /> : undefined} refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); }}>
-    <QueryState query={query} /><Field label="Search products" value={search} onChangeText={setSearch} />
-    <Picker label="Category" value={kind} options={[{ value: "all", label: "All" }, { value: "lube", label: "Lubricants" }, { value: "fmcg", label: "FMCG" }]} onChange={setKind} />
-    {rows.map(p => <RecordCard key={p.id} title={p.name} subtitle={`${quantity(p.onHand)} ${p.unit ?? ""} · ${money(p.sellingPrice)}`} badge={p.active === false ? "Inactive" : (p.onHand ?? 0) <= (p.minQty ?? 0) ? "Low stock" : p.kind} onPress={() => setSelected(p)} />)}
-    {!query.isLoading && !rows.length && <Empty text="No products found." />}
+  if (newSale) return <SaleForm onBack={() => setNewSale(false)} onSaved={() => setNewSale(false)} />;
+  if (sale) return <LubeSaleDetail sale={sale} products={query.data ?? []} />;
+  if (selected) {
+    const live = (query.data ?? []).find(item => item.id === selected.id) ?? selected;
+    return <ProductDetail
+      product={live}
+      canManage={managers(user)}
+      canSell={live.active !== false && permitted(user, live.kind === "fmcg" ? "fmcg_sales" : "lubricant_sales")}
+      onEdit={() => setForm("edit")}
+      onStock={() => setForm("stock")}
+      onSell={() => setForm("sale")}
+    />;
+  }
+  if (stockView) return <LubeStockDetail view={stockView} products={query.data ?? []} documents={documents.data ?? []}
+    onOpenProduct={product => setSelected(product)} />;
+  const catalog = (query.data ?? []).filter(p => p.kind !== "fuel");
+  const rows = catalog.filter(p => (kind === "all" || p.kind === kind) && p.name.toLowerCase().includes(search.toLowerCase())
+    && (stock === "all" || (stock === "low" ? (p.onHand ?? 0) <= (p.minQty ?? 0) : p.active === false)));
+  const action = tab === "overview" && managers(user) ? <Button title="Add new" onPress={() => setForm("new")} />
+    : tab === "sales" && canSell ? <Button title="New sale" onPress={() => setNewSale(true)} />
+    : <View style={{ height: 44 }} />;
+  const day = today();
+  const monthStart = `${day.slice(0, 7)}-01`;
+  const shopSales = (documents.data ?? []).filter(doc => isShopSale(doc, catalog));
+  const stockValue = catalog.reduce((sum, product) => {
+    const batches = product.stockBatches ?? [];
+    if (batches.length) return sum + batches.reduce((total, batch) => total + Number(batch.quantity ?? 0) * Number(batch.sellingPrice ?? 0), 0);
+    return sum + (product.onHand ?? 0) * (product.sellingPrice ?? 0);
+  }, 0);
+  const lowStock = catalog.filter(product => (product.onHand ?? 0) <= (product.minQty ?? 0));
+  const todaySales = shopSales.reduce((sum, sale) => String(sale.docDate || "").slice(0, 10) === day ? sum + sale.net : sum, 0);
+  const monthSales = shopSales.reduce((sum, sale) => {
+    const saleDay = String(sale.docDate || "").slice(0, 10);
+    return saleDay >= monthStart && saleDay <= day ? sum + sale.net : sum;
+  }, 0);
+  return <Screen title="Lube & products" action={action} refreshing={query.isRefetching || documents.isRefetching} onRefresh={() => { void query.refetch(); void documents.refetch(); }}>
+    <LubeSectionTabs value={tab} onChange={setTab} />
+    <QueryState query={query} />
+    {tab === "overview" ? <>
+      <QueryState query={documents} />
+      <KpiGrid>
+        <KpiCard featured label="Total products" value={String(catalog.length)} icon="oil" />
+        <KpiCard label="Stock value" value={money(stockValue)} icon="package" wash="cash" />
+        <KpiCard label="Low stock" value={String(lowStock.length)} icon="warning-outline" wash="alert" trend={{ tone: lowStock.length ? "warn" : "ok", label: lowStock.length ? "Alert" : "Clear" }} />
+        <KpiCard label="Today's sales" value={money(todaySales)} icon="banknote" wash="fuel" />
+        <KpiCard label="This month" value={money(monthSales)} icon="shopping-cart" wash="shop" />
+      </KpiGrid>
+      <LubeTopSellers products={catalog} documents={documents.data ?? []} onOpen={setSelected} />
+      <DeskSearch value={search} onChangeText={setSearch} placeholder="Search products" />
+      <FilterChips label="Category" value={kind} onChange={setKind} options={[{ value: "all", label: "All categories" }, { value: "lube", label: "Lubricants" }, { value: "fmcg", label: "FMCG" }]} />
+      <FilterChips label="Stock" value={stock} onChange={setStock} options={[{ value: "all", label: "All stock" }, { value: "low", label: "Low stock" }, { value: "inactive", label: "Inactive" }]} />
+      {rows.map(p => <LubeProductCard key={p.id} product={p} onPress={() => setSelected(p)} />)}
+      {!query.isLoading && !rows.length && <Empty text="No products found." />}
+    </> : null}
+    {tab === "stock" ? <>
+      <QueryState query={documents} />
+      <LubeStockPanel products={query.data ?? []} documents={documents.data ?? []} loading={documents.isLoading || query.isLoading} onOpen={setSelected} onOpenStock={setStockView} />
+    </> : null}
+    {tab === "sales" ? <>
+      <QueryState query={documents} />
+      <LubeSalesPanel products={query.data ?? []} documents={documents.data ?? []} loading={documents.isLoading || query.isLoading} onOpen={setSale} />
+    </> : null}
   </Screen>;
 }
+function productKindLabel(kind: string) {
+  if (kind === "lube") return "Lubricant";
+  if (kind === "fmcg") return "FMCG";
+  return kind.replace(/_/g, " ");
+}
+
+function ProductActions({ actions }: { actions: { label: string; icon: IconName; onPress: () => void }[] }) {
+  const anchor = useRef<{ measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => void } | null>(null);
+  const closedAt = useRef(0);
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState({ top: 0, left: 0 });
+  if (!actions.length) return null;
+
+  function close() {
+    closedAt.current = Date.now();
+    setOpen(false);
+  }
+
+  function toggle() {
+    if (Date.now() - closedAt.current < 350) return;
+    if (open) {
+      close();
+      return;
+    }
+    anchor.current?.measureInWindow((x, y, width, height) => {
+      const window = Dimensions.get("window");
+      const menuWidth = 196;
+      const menuHeight = actions.length * 46 + 8;
+      const left = Math.max(12, Math.min(x + width - menuWidth, window.width - menuWidth - 12));
+      const below = y + height + 6;
+      const top = below + menuHeight > window.height - 12 ? Math.max(12, y - menuHeight - 6) : below;
+      setPlace({ top, left });
+      setOpen(true);
+    });
+  }
+
+  return <>
+    <View ref={node => { anchor.current = node as typeof anchor.current; }} collapsable={false}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Actions" accessibilityState={{ expanded: open }} onPress={toggle}
+        style={({ pressed }) => [productStyles.actionsButton, pressed && productStyles.pressed]}>
+        <Text style={productStyles.actionsLabel}>Actions</Text>
+        <Icon name="chevron-down" size={16} color={colors.ink} />
+      </Pressable>
+    </View>
+    <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+      <View style={productStyles.menuRoot} pointerEvents="box-none">
+        <Pressable accessibilityRole="button" accessibilityLabel="Close actions" pointerEvents="auto" onPress={close} onPressIn={close} style={productStyles.backdrop} />
+        <View style={[productStyles.menu, { top: place.top, left: place.left }]}>
+          {actions.map((action, index) => <Pressable key={action.label} accessibilityRole="button" onPress={() => { close(); action.onPress(); }}
+            style={({ pressed }) => [productStyles.menuItem, index > 0 && productStyles.menuSplit, pressed && productStyles.pressed]}>
+            <Icon name={action.icon} size={16} color={colors.primary} />
+            <Text style={productStyles.menuLabel}>{action.label}</Text>
+          </Pressable>)}
+        </View>
+      </View>
+    </Modal>
+  </>;
+}
+
+type PickedImage = { uri: string; name: string; mimeType: string; base64: string };
+
+function imageMime(asset: { mimeType?: string | null; name?: string | null }) {
+  const mime = (asset.mimeType || "").toLowerCase();
+  if (mime === "image/jpg") return "image/jpeg";
+  if (mime === "image/png" || mime === "image/jpeg" || mime === "image/webp") return mime;
+  const name = (asset.name || "").toLowerCase();
+  if (name.endsWith(".png")) return "image/png";
+  if (name.endsWith(".webp")) return "image/webp";
+  if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
+  if (!mime || mime === "image/*") return "image/jpeg";
+  throw new Error("Choose a PNG, JPEG or WebP image.");
+}
+
+async function assetBase64(asset: DocumentPicker.DocumentPickerAsset) {
+  if (asset.base64) return asset.base64.includes(",") ? asset.base64.slice(asset.base64.indexOf(",") + 1) : asset.base64;
+  if (asset.uri.startsWith("data:")) return asset.uri.slice(asset.uri.indexOf(",") + 1);
+  const file = new File(asset.uri);
+  if (file.size > 8 * 1024 * 1024) throw new Error("Choose an image under 8 MB.");
+  return file.base64();
+}
+
+async function pickProductImage(): Promise<PickedImage | null> {
+  const picked = await DocumentPicker.getDocumentAsync({
+    type: ["image/png", "image/jpeg", "image/webp"],
+    copyToCacheDirectory: true,
+    multiple: false,
+    base64: true,
+  });
+  if (picked.canceled || !picked.assets[0]) return null;
+  const asset = picked.assets[0];
+  if ((asset.size ?? 0) > 8 * 1024 * 1024) throw new Error("Choose an image under 8 MB.");
+  const mimeType = imageMime(asset);
+  const base64 = await assetBase64(asset);
+  if (!base64) throw new Error("The selected image could not be read.");
+  const uri = asset.uri.startsWith("data:") || asset.uri.startsWith("blob:") || asset.uri.startsWith("file:") || asset.uri.startsWith("http")
+    ? asset.uri
+    : `data:${mimeType};base64,${base64}`;
+  return { uri: asset.uri.startsWith("content:") ? `data:${mimeType};base64,${base64}` : uri, name: asset.name || "product.jpg", mimeType, base64 };
+}
+
+async function saveProductImage(outletId: string, productId: string, image: PickedImage | null, clear: boolean) {
+  if (image) {
+    const uploaded = await api<{ id: string; key: string }>("/api/files", {
+      method: "POST",
+      body: { outletId, kind: "product", name: image.name, contentType: image.mimeType, data: image.base64 },
+    });
+    await api(`/api/products/${productId}`, { method: "PATCH", body: { outletId, imageKey: uploaded.key } });
+    return;
+  }
+  if (clear) await api(`/api/products/${productId}`, { method: "PATCH", body: { outletId, imageKey: "" } });
+}
+
+function ProductDetail({ product, canManage, canSell, onEdit, onStock, onSell }: {
+  product: Product; canManage: boolean; canSell: boolean;
+  onEdit: () => void; onStock: () => void; onSell: () => void;
+}) {
+  const inactive = product.active === false;
+  const onHand = product.onHand ?? 0;
+  const minQty = product.minQty ?? 0;
+  const low = onHand <= minQty;
+  const unit = product.unit?.trim() || "units";
+  const purchase = product.purchasePrice ?? 0;
+  const selling = product.sellingPrice ?? 0;
+  const margin = selling - purchase;
+  const stockValue = onHand * purchase;
+  const ceiling = Math.max(minQty * 2, minQty, onHand, 1);
+  const fill = Math.max(0, Math.min(1, onHand / ceiling));
+  const batches = product.stockBatches ?? [];
+  const history = product.priceHistory ?? [];
+  const actions = [
+    ...(canSell ? [{ label: "Sell product", icon: "shopping-cart" as IconName, onPress: onSell }] : []),
+    ...(canManage ? [
+      { label: "Edit prices", icon: "pricetag-outline" as IconName, onPress: onEdit },
+      { label: "Adjust stock", icon: "package" as IconName, onPress: onStock },
+    ] : []),
+  ];
+  const { outletId, user } = useSession();
+  const feedback = useFeedback();
+  const [imageBusy, setImageBusy] = useState(false);
+  const metrics: { label: string; value: string; icon: IconName; hint?: string; wash: string; tint: string }[] = [
+    { label: "Purchase price", value: money(purchase), icon: "cash", wash: "#ecfdf5", tint: "#047857" },
+    { label: "Margin", value: money(margin), icon: "pricetag-outline", wash: "#eff6ff", tint: "#1d4ed8", hint: selling ? `${Math.round((margin / selling) * 100)}% of sell price` : undefined },
+    { label: "Minimum stock", value: `${quantity(minQty)} ${unit}`, icon: "alert-circle", wash: "#fffbeb", tint: "#a16207" },
+    { label: "Stock value", value: money(stockValue), icon: "package", wash: "#f5f3ff", tint: "#6d28d9" },
+  ];
+
+  async function changeImage(clear = false) {
+    if (!outletId || imageBusy) return;
+    setImageBusy(true);
+    feedback.setError(null);
+    try {
+      if (clear) {
+        await saveProductImage(outletId, product.id, null, true);
+      } else {
+        const image = await pickProductImage();
+        if (!image) return;
+        await saveProductImage(outletId, product.id, image, false);
+      }
+      await invalidateWriteEffects(user?.id, ["products"]);
+      feedback.setNotice(clear ? "Product image removed." : "Product image saved.");
+    } catch (error) { feedback.fail(error); }
+    finally { setImageBusy(false); }
+  }
+
+  return <Screen title={product.name} showHeading={false}>
+    <ErrorNotice message={feedback.error} />{feedback.notice ? <Label>{feedback.notice}</Label> : null}
+    <View style={productStyles.hero}>
+      <View style={productStyles.heroTop}>
+        <ProductMark uri={product.imageUrl} name={product.name} size={64} muted={inactive} />
+        <View style={productStyles.flex}>
+          <Text style={productStyles.name} numberOfLines={2}>{product.name}</Text>
+          <Text style={productStyles.kind}>{productKindLabel(product.kind)} · {unit}</Text>
+        </View>
+        <ProductActions actions={actions} />
+      </View>
+      <View style={productStyles.stamps}>
+        <Stamp label={inactive ? "Inactive" : "Active"} tone={inactive ? "ink" : "ok"} />
+        {low && !inactive ? <Stamp label="Low stock" tone="warn" /> : <Stamp label="In stock" tone={inactive ? "ink" : "ok"} />}
+        <Stamp label={productKindLabel(product.kind)} tone="ink" />
+      </View>
+      <View style={productStyles.heroStats}>
+        <View style={productStyles.flex}>
+          <Text style={productStyles.caption}>Selling price</Text>
+          <Text style={productStyles.price}>{money(selling)}</Text>
+        </View>
+        <View style={productStyles.hand}>
+          <Text style={productStyles.caption}>On hand</Text>
+          <Text style={[productStyles.handValue, low && !inactive && productStyles.handLow]} numberOfLines={1}>
+            {quantity(onHand)} <Text style={productStyles.unit}>{unit}</Text>
+          </Text>
+        </View>
+      </View>
+      <View style={productStyles.track} accessibilityLabel={`Stock ${quantity(onHand)} of minimum ${quantity(minQty)}`}>
+        <View style={[productStyles.fill, { width: `${Math.round(fill * 100)}%` }, low && !inactive && productStyles.fillLow]} />
+      </View>
+      <Text style={productStyles.stockHint}>
+        {low && !inactive
+          ? `Below the minimum of ${quantity(minQty)} ${unit}`
+          : `Minimum stock: ${quantity(minQty)} ${unit}`}
+      </Text>
+      {canManage ? <View style={productStyles.imageActions}>
+        <Button title={product.imageUrl ? "Change image" : "Upload image"} variant="secondary" busy={imageBusy} onPress={() => { void changeImage(); }} />
+        {product.imageUrl ? <Button title="Remove image" variant="secondary" disabled={imageBusy} onPress={() => { void changeImage(true); }} /> : null}
+      </View> : null}
+    </View>
+
+    <View style={productStyles.metrics}>
+      {metrics.map(metric => <View key={metric.label} style={[productStyles.metric, { backgroundColor: metric.wash }]}>
+        <View style={[productStyles.metricIcon, { backgroundColor: "#ffffff" }]}><Icon name={metric.icon} size={16} color={metric.tint} /></View>
+        <Text style={productStyles.caption}>{metric.label}</Text>
+        <Text style={productStyles.metricValue} numberOfLines={1}>{metric.value}</Text>
+        {metric.hint ? <Text style={productStyles.metricHint} numberOfLines={1}>{metric.hint}</Text> : null}
+      </View>)}
+    </View>
+
+    <View style={productStyles.card}>
+      <View style={productStyles.cardHead}>
+        <Text style={productStyles.cardTitle}>Stock batches</Text>
+        <Text style={productStyles.cardHint}>{batches.length ? `${batches.length} batch${batches.length === 1 ? "" : "es"}` : "None recorded"}</Text>
+      </View>
+      {batches.length ? batches.map((batch, index) => {
+        const label = batch.batchNo != null ? String(batch.batchNo) : `Batch ${String(batch.id ?? index + 1)}`;
+        return <View key={String(batch.id ?? index)} style={[productStyles.line, index > 0 && productStyles.lineSplit]}>
+          <View style={productStyles.batchMark}><Icon name="package" size={16} color={colors.primary} /></View>
+          <View style={productStyles.flex}>
+            <Text style={productStyles.lineTitle}>{label}</Text>
+            <Text style={productStyles.lineSub}>Cost {money(Number(batch.purchasePrice))} · Sell {money(Number(batch.sellingPrice))}</Text>
+          </View>
+          <Text style={productStyles.lineAmount}>{quantity(Number(batch.quantity))} {unit}</Text>
+        </View>;
+      }) : <Text style={productStyles.empty}>No stock batches are recorded for this product.</Text>}
+    </View>
+
+    <View style={productStyles.card}>
+      <View style={productStyles.cardHead}>
+        <Text style={productStyles.cardTitle}>Price history</Text>
+        <Text style={productStyles.cardHint}>{history.length ? "Cost and selling price by day" : "No saved changes"}</Text>
+      </View>
+      {history.length ? history.map((entry, index) => <View key={`${String(entry.day)}-${index}`} style={[productStyles.line, index > 0 && productStyles.lineSplit]}>
+        <View style={productStyles.flex}>
+          <Text style={productStyles.lineTitle}>{dateLabel(String(entry.day))}</Text>
+          <Text style={productStyles.lineSub}>Cost {money(Number(entry.purchasePrice))}</Text>
+        </View>
+        <Text style={productStyles.lineAmount}>{money(Number(entry.sellingPrice))}</Text>
+      </View>) : <Text style={productStyles.empty}>No saved price history.</Text>}
+    </View>
+  </Screen>;
+}
+
+const productStyles = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
+  hero: { ...surface, padding: 16, gap: 14 },
+  heroTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  actionsButton: { minHeight: 36, borderRadius: 10, backgroundColor: colors.subtle, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 4 },
+  actionsLabel: { fontSize: 13, fontWeight: "700", color: colors.ink },
+  pressed: { opacity: 0.75 },
+  menuRoot: { flex: 1, width: "100%", height: "100%" },
+  backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+  menu: { position: "absolute", width: 196, backgroundColor: colors.surface, borderRadius: 12, paddingVertical: 4, shadowColor: "#333333", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.14, shadowRadius: 18, elevation: 8, borderWidth: 1, borderColor: colors.border },
+  menuItem: { minHeight: 46, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 10 },
+  menuSplit: { borderTopWidth: 1, borderTopColor: colors.border },
+  menuLabel: { fontSize: 14, fontWeight: "600", color: colors.ink },
+  mark: { width: 52, height: 52, borderRadius: 16, backgroundColor: colors.primaryLight, alignItems: "center", justifyContent: "center" },
+  markMuted: { backgroundColor: colors.subtle },
+  name: { fontSize: 20, fontWeight: "700", color: colors.ink },
+  kind: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  stamps: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  heroStats: { flexDirection: "row", alignItems: "flex-end", gap: 12 },
+  caption: { fontSize: 12, fontWeight: "600", color: colors.muted },
+  price: { fontSize: 22, fontWeight: "700", color: colors.ink, marginTop: 2 },
+  hand: { alignItems: "flex-end", flexShrink: 0, maxWidth: "46%" },
+  handValue: { fontSize: 22, fontWeight: "700", color: colors.ink, marginTop: 2, textAlign: "right" },
+  handLow: { color: colors.warning },
+  unit: { fontSize: 13, fontWeight: "600", color: colors.muted },
+  track: { height: 8, borderRadius: 999, backgroundColor: colors.subtle, overflow: "hidden" },
+  fill: { height: 8, borderRadius: 999, backgroundColor: colors.success },
+  fillLow: { backgroundColor: colors.orange },
+  stockHint: { fontSize: 12, color: colors.muted, marginTop: -6 },
+  imageActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  imagePick: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.primaryLight, borderRadius: 14, padding: 12 },
+  imagePickBody: { flex: 1, minWidth: 0, gap: 8 },
+  imagePickTitle: { fontSize: 14, fontWeight: "700", color: colors.ink },
+  imagePickHint: { fontSize: 12, color: colors.muted },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  metric: { ...surface, width: "48%", flexGrow: 1, padding: 14, gap: 4 },
+  metricIcon: { width: 28, height: 28, borderRadius: 9, backgroundColor: colors.primaryLight, alignItems: "center", justifyContent: "center", marginBottom: 4 },
+  metricValue: { fontSize: 14, fontWeight: "600", color: colors.ink },
+  metricHint: { fontSize: 11, color: colors.muted },
+  card: { ...surface, padding: 16, gap: 4 },
+  cardHead: { gap: 2, marginBottom: 6 },
+  cardTitle: { fontSize: 16, fontWeight: "700", color: colors.ink },
+  cardHint: { fontSize: 12, color: colors.muted },
+  line: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
+  lineSplit: { borderTopWidth: 1, borderTopColor: colors.border },
+  batchMark: { width: 32, height: 32, borderRadius: 10, backgroundColor: colors.primaryLight, alignItems: "center", justifyContent: "center" },
+  lineTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
+  lineSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  lineAmount: { fontSize: 14, fontWeight: "700", color: colors.ink },
+  empty: { fontSize: 13, lineHeight: 18, color: colors.muted, paddingVertical: 6 },
+});
+
 function ProductForm({ product, onBack, onSaved }: { product?: Product; onBack: () => void; onSaved: () => void }) {
   const { outletId, user } = useSession();
   const [name, setName] = useState(product?.name ?? "");
@@ -326,25 +733,67 @@ function ProductForm({ product, onBack, onSaved }: { product?: Product; onBack: 
   const [min, setMin] = useState(String(product?.minQty ?? 0));
   const [gst, setGst] = useState(String((product as (Product & { gst?: number }) | undefined)?.gst ?? 0));
   const [active, setActive] = useState(product?.active !== false ? "yes" : "no");
+  const [image, setImage] = useState<PickedImage | null>(null);
+  const [clearImage, setClearImage] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [dirty, setDirty] = useState(false);
   const write = useWrite();
   const feedback = useFeedback();
-  const close = useFormBack(onBack, dirty, write.busy);
+  const close = useFormBack(onBack, dirty, write.busy || picking);
   const change = (set: (value: string) => void) => (value: string) => { set(value); setDirty(true); };
+  const preview = image?.uri ?? (clearImage ? null : product?.imageUrl);
+  async function chooseImage() {
+    setPicking(true);
+    feedback.setError(null);
+    try {
+      const next = await pickProductImage();
+      if (!next) return;
+      setImage(next);
+      setClearImage(false);
+      setDirty(true);
+    } catch (error) { feedback.fail(error); }
+    finally { setPicking(false); }
+  }
   async function save() {
     try {
       if (!managers(user)) throw new Error("Only management can change the product catalogue.");
+      if (!outletId) throw new Error("Choose an outlet before saving this product.");
       const gstValue = numberInput(gst, "GST");
       if (gstValue > 100) throw new Error("GST cannot exceed 100%.");
-      await write.save(product ? `/api/products/${product.id}` : "/api/products", {
-        outletId, name: required(name, "Product name"), ...(product ? {} : { kind }), unit: required(unit, "Unit"),
-        purchasePrice: numberInput(purchase, "Purchase price"), sellingPrice: numberInput(selling, "Selling price"), gst: gstValue, ...(!product ? { minQty: numberInput(min, "Minimum quantity") } : {}), active: active === "yes",
-      }, product ? "PATCH" : "POST");
+      const existingId = product?.id ?? createdId;
+      const payload = {
+        outletId, name: required(name, "Product name"), ...(existingId ? {} : { kind }), unit: required(unit, "Unit"),
+        purchasePrice: numberInput(purchase, "Purchase price"), sellingPrice: numberInput(selling, "Selling price"), gst: gstValue,
+        ...(!existingId ? { minQty: numberInput(min, "Minimum quantity") } : {}), active: active === "yes",
+      };
+      let id = existingId;
+      if (existingId) await write.save(`/api/products/${existingId}`, payload, "PATCH");
+      else {
+        const created = await write.save<{ id: string }>("/api/products", payload, "POST");
+        id = created.id;
+        setCreatedId(created.id);
+      }
+      if (!id) throw new Error("The product was saved without an id, so the image could not be attached.");
+      if (image || clearImage) {
+        await saveProductImage(outletId, id, image, clearImage && !image);
+        await invalidateWriteEffects(user?.id, ["products"]);
+      }
       onSaved();
     } catch (error) { feedback.fail(error); }
   }
   return <Screen title={product ? "Edit product" : "New product"}><ErrorNotice message={feedback.error ?? write.error} />
-    <Section><Field label="Name" value={name} onChangeText={change(setName)} /><Picker label="Category" value={kind} disabled={!!product} options={[{ value: "lube", label: "Lubricant" }, { value: "fmcg", label: "FMCG" }]} onChange={change(setKind)} />
+    <Section>
+      <View style={productStyles.imagePick}>
+        <ProductMark uri={preview} name={name || "Product"} size={72} />
+        <View style={productStyles.imagePickBody}>
+          <Text style={productStyles.imagePickTitle}>Product image</Text>
+          <Text style={productStyles.imagePickHint}>{preview ? "This image shows on the product." : "No image yet. The lube icon is used until you upload one."}</Text>
+          <Button title={preview ? "Change image" : "Upload image"} variant="secondary" busy={picking} onPress={() => { void chooseImage(); }} />
+          {preview ? <Button title="Remove image" variant="secondary" disabled={picking} onPress={() => { setImage(null); setClearImage(true); setDirty(true); }} /> : null}
+        </View>
+      </View>
+      <Field label="Name" value={name} onChangeText={change(setName)} /><Picker label="Category" value={kind} disabled={!!product} options={[{ value: "lube", label: "Lubricant" }, { value: "fmcg", label: "FMCG" }]} onChange={change(setKind)} />
       <Field label="Unit" value={unit} onChangeText={change(setUnit)} /><Numeric label="Purchase price" value={purchase} onChange={change(setPurchase)} /><Numeric label="Selling price" value={selling} onChange={change(setSelling)} /><Numeric label="GST %" value={gst} onChange={change(setGst)} />{!product && <Numeric label="Minimum stock" value={min} onChange={change(setMin)} />}
       {product && <Picker label="Active" value={active} options={[{ value: "yes", label: "Active" }, { value: "no", label: "Inactive" }]} onChange={change(setActive)} />}
       <Label muted>Use stock adjustment or purchases for stock movements. Saving prices does not change quantity.</Label></Section>

@@ -3,7 +3,7 @@ import { useResource, useWrite } from "../../core/query";
 import type { Equipment, Party, Product, Shift } from "../../core/types";
 import { dateLabel, today, validDate } from "../../core/format";
 import { messageOf } from "../../core/api";
-import { Button, Detail, ErrorNotice, Field, Label, Picker, RecordCard, Row, Screen, Section, Stat, Tabs } from "../../ui";
+import { ActionPills, Button, DateField, DeskCard, DeskSearch, Empty, ErrorNotice, FilterChips, InfoRows, Label, Picker, Row, Screen, Section } from "../../ui";
 import { type Capital, type Customer, type FinanceDoc, ResourceStatus, docParty, options, ready, useFinance, useLocalBack } from "./shared";
 import { creditBooks, movementSign } from "./credit-model";
 import { drawerSummary } from "./cash-model";
@@ -129,38 +129,43 @@ export function ExportsScreen() {
   }
   if (viewing) {
     const matches = viewing.rows.filter(row => row.join(" ").toLowerCase().includes(previewSearch.toLowerCase()));
-    return <Screen title={viewing.title} subtitle={viewing.subtitle} action={<Button title="Back" variant="secondary" onPress={() => setViewing(null)} />}>
-      <Field label="Search all report rows" value={previewSearch} onChangeText={value => { setPreviewSearch(value); setPreviewLimit(100); }} />
+    return <Screen title={viewing.title} subtitle={viewing.subtitle}>
+      <DeskSearch value={previewSearch} onChangeText={value => { setPreviewSearch(value); setPreviewLimit(100); }} placeholder="Search report rows" />
       <Label>{matches.length} matching of {viewing.rows.length} rows. Showing {Math.min(previewLimit, matches.length)}; exports include every saved row.</Label>
-      {matches.slice(0, previewLimit).map((row, i) => <Section key={i}><Detail data={Object.fromEntries(viewing.columns.map((column, j) => [column, row[j] ?? ""]))} /></Section>)}
+      {matches.slice(0, previewLimit).map((row, i) => <DeskCard key={i} title={String(row[0] ?? `Row ${i + 1}`)}>
+        <InfoRows rows={viewing.columns.map((column, j) => ({ label: column, value: row[j] == null ? "" : String(row[j]) }))} />
+      </DeskCard>)}
+      {!matches.length ? <Empty text="No rows match this search." /> : null}
       {matches.length > previewLimit ? <Button title="Load 100 more rows" variant="secondary" onPress={() => setPreviewLimit(limit => limit + 100)} /> : null}
     </Screen>;
   }
   const saved = (history.data ?? []).map(savedReport).filter((value): value is SavedReport => value !== null);
   return <Screen title="Financial exports" subtitle="Real XLSX workbooks and native PDF files" refreshing={history.isFetching}
     onRefresh={() => { void history.refetch(); queries.forEach(query => { void query.refetch(); }); }}>
-    <Tabs value={tab} options={options(["generate", "history"])} onChange={setTab} />
+    <FilterChips value={tab} onChange={setTab} options={[{ value: "generate", label: "Generate" }, { value: "history", label: "History" }]} />
     <ErrorNotice message={error} />{notice ? <Section><Label>{notice}</Label></Section> : null}
     {tab === "generate" ? <>
       <Section><Picker label="Report" value={report} options={options(reports)} disabled={busy} onChange={setReport} />
-        <Picker label="Format" value={format} options={[{ label: "Excel (.xlsx)", value: "xlsx" }, { label: "PDF", value: "pdf" }]} disabled={busy} onChange={setFormat} />
-        <Field label="From (YYYY-MM-DD)" value={from} onChangeText={setFrom} editable={!busy} />
-        <Field label="To (YYYY-MM-DD)" value={to} onChangeText={setTo} editable={!busy} />
+        <FilterChips value={format} onChange={value => { if (!busy) setFormat(value); }} options={[{ value: "xlsx", label: "Excel (.xlsx)" }, { value: "pdf", label: "PDF" }]} />
+        <DateField label="From" value={from} onChange={setFrom} />
+        <DateField label="To" value={to} onChange={setTo} />
         {report === "Credit balances" ? <Label muted>Balances are the current snapshot including unposted shift credit, not reconstructed historical balances.</Label>
           : <Label muted>Report semantics follow the web catalog. Snapshot and all-record reports ignore date filtering where the web does; previews explain this. Source registers are not net sales/profit summaries.</Label>}
         <Label muted>Financial reports use a native tabular workbook. Original stock-audit template exports are separate from these financial registers.</Label>
       </Section><ResourceStatus queries={queries} />
-      <Button title="Generate & share" busy={busy} disabled={!ready(queries)} onPress={() => { void generate(); }} />
-      <Button title="Preview" variant="secondary" disabled={busy || !ready(queries)} onPress={() => {
-        try { setViewing(build()); setError(null); } catch (failure) { setError(messageOf(failure)); }
-      }} />
+      <ActionPills actions={[
+        { label: "Generate & share", disabled: busy || !ready(queries), onPress: () => { void generate(); } },
+        { label: "Preview", tone: "secondary", disabled: busy || !ready(queries), onPress: () => {
+          try { setViewing(build()); setError(null); } catch (failure) { setError(messageOf(failure)); }
+        } },
+      ]} />
     </> : <><ResourceStatus queries={[history]} /><Label muted>Export snapshots from the latest 200 server export events. Re-share uses saved rows, not refreshed books.</Label>
-      {ready([history]) && !saved.length ? <Label muted>No saved export snapshots.</Label> : null}
-      {saved.map(item => <RecordCard key={item.activity.id} title={item.report.title} subtitle={`${dateLabel(item.activity.at)} · ${item.activity.actorName} · ${item.range}`} badge={item.format}>
-        <Stat label="Rows" value={String(item.report.rows.length)} />
+      {ready([history]) && !saved.length ? <Empty text="No saved export snapshots." /> : null}
+      {saved.map(item => <DeskCard key={item.activity.id} title={item.report.title} hint={`${dateLabel(item.activity.at)} · ${item.activity.actorName} · ${item.range}`}>
+        <Label muted>{item.format.toUpperCase()} · {item.report.rows.length} rows</Label>
         <Row><Button title="View" variant="secondary" disabled={busy} onPress={() => setViewing(item.report)} />
           <Button title="Share again" busy={busy} onPress={() => { void share(item); }} /></Row>
-      </RecordCard>)}
+      </DeskCard>)}
     </>}
   </Screen>;
 }

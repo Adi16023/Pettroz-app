@@ -17,6 +17,7 @@ import { sessionExpiresAt } from "../core/session-time";
 import { Button, colors } from "../ui";
 import { Text } from "../ui/typography";
 import { BrandLoader, LANDING_SPLASH_MIN_MS } from "../ui/brand-loader";
+import { ConfirmProvider } from "../ui/confirm";
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return <View style={{ flex: 1, justifyContent: "center", padding: 28, gap: 20, backgroundColor: colors.background }}>
@@ -27,16 +28,20 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 function RootNavigator() {
   const landingSplash = useSession(s => s.landingSplash);
+  const brandSplash = useSession(s => s.brandSplash);
   const finishLandingSplash = useSession(s => s.finishLandingSplash);
   const fetching = useIsFetching();
   const [minimumElapsed, setMinimumElapsed] = useState(false);
+  const showSplash = landingSplash || brandSplash;
+
+  const [splashActive, setSplashActive] = useState(landingSplash);
+  if (splashActive !== landingSplash) {
+    setSplashActive(landingSplash);
+    setMinimumElapsed(false);
+  }
 
   useEffect(() => {
-    if (!landingSplash) {
-      setMinimumElapsed(false);
-      return;
-    }
-    setMinimumElapsed(false);
+    if (!landingSplash) return;
     const timer = setTimeout(() => setMinimumElapsed(true), LANDING_SPLASH_MIN_MS);
     return () => clearTimeout(timer);
   }, [landingSplash]);
@@ -47,7 +52,7 @@ function RootNavigator() {
 
   return <View style={{ flex: 1 }}>
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: "slide_from_right" }} />
-    {landingSplash ? <BrandLoader /> : null}
+    {showSplash ? <BrandLoader /> : null}
   </View>;
 }
 

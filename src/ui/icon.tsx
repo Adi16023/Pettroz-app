@@ -4,7 +4,6 @@ import {
   Sunrise, Sun, Sunset, Moon, MoonStar, CloudSun, Star, Clock, Cog,
 } from "./icons";
 
-export type { IconComponent } from "./icons";
 export * from "./icons";
 
 /**
@@ -108,6 +107,9 @@ const icons = {
   star: Star,
   time: Clock,
   settings: Cog,
+  search: Remix.RiSearchLine,
+  filter: Remix.RiFilterLine,
+  pencil: Remix.RiPencilFill,
 } as const satisfies Record<string, IconComponent>;
 
 export type IconName = keyof typeof icons;

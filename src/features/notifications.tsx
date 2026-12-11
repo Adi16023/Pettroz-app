@@ -6,7 +6,7 @@ import { Text } from "../ui/typography";
 import { canVisit } from "../core/navigation";
 import { markNotificationsRead, moduleForNotice, useNotificationHistory, useNotifications } from "../core/notifications";
 import { useSession } from "../core/session";
-import { Button, Empty, ErrorNotice, Loading, Screen, Stamp, Tabs, colors } from "../ui";
+import { Button, Empty, ErrorNotice, FilterChips, Loading, Screen, Stamp, colors } from "../ui";
 
 export function NotificationsScreen() {
   const user = useSession(state => state.user);
@@ -39,7 +39,7 @@ export function NotificationsScreen() {
       ? <Button title="Mark all read" busy={busy} variant="secondary" onPress={() => { void markAllRead(); }} />
       : undefined}>
     {!outletId ? <ErrorNotice message="No outlet is selected." /> : <>
-      <Tabs value={tab} options={[{ value: "open", label: "Open" }, { value: "history", label: "History" }]} onChange={setTab} />
+      <FilterChips value={tab} options={[{ value: "open", label: "Open" }, { value: "history", label: "History" }]} onChange={setTab} />
       <ErrorNotice message={error} />
       {pending ? <Loading /> : null}
       {queryError ? <ErrorNotice message={queryError.message}

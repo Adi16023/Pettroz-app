@@ -4,7 +4,7 @@ import { api, messageOf } from "../../core/api";
 import { useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { dateLabel, today, validDate } from "../../core/format";
-import { Button, Detail, Empty, ErrorNotice, Field, Label, Loading, RecordCard, Screen, Section } from "../../ui";
+import { Button, DateField, DeskCard, DeskSearch, Detail, Empty, ErrorNotice, InfoRows, Label, Loading, Screen, Section } from "../../ui";
 import { confirmAction, Editor, field, text, type RecordData } from "./shared";
 import { useAttendanceData } from "./attendance-reports";
 import { addCalendarDays, attendanceDay, employeeShifts, rosterStaffBody, shiftDuties } from "./attendance-calculations";
@@ -54,21 +54,21 @@ export function WeeklyRoster({ onFormOpenChange }: { onFormOpenChange?: (open: b
   const outlet = outlets.find(o => o.id === outletId)?.name ?? "";
   return <Screen title="Weekly roster" refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); }}
     action={mayWrite ? <Button title="Manage shifts" onPress={() => router.push({ pathname: "/module/[module]", params: { module: "shifts" } })} /> : undefined}>
-    <Section><Field label="Week start (YYYY-MM-DD)" value={start} onChangeText={setStart} />
+    <Section><DateField label="Week start" value={start} onChange={setStart} />
       <Button title="Previous week" variant="secondary" disabled={Boolean(validation)} onPress={() => setStart(addCalendarDays(start, -7))} />
       <Button title="Next week" variant="secondary" disabled={Boolean(validation)} onPress={() => setStart(addCalendarDays(start, 7))} />
-      <Field label="Search all employees" value={search} onChangeText={setSearch} />
+      <DeskSearch value={search} onChangeText={setSearch} placeholder="Search employees" />
       <Label muted>Roster is derived from real shift duties, as on the web. Edit assignments below; no separate unsaved roster is fabricated.</Label>
     </Section>
     <ErrorNotice message={validation || (query.error ? messageOf(query.error) : write.error)} retry={() => { void query.refetch(); }} />
     {query.isLoading ? <Loading /> : !validation ? <>
       <AttendanceExport outlet={outlet} disabled={Boolean(query.error)} sheet={{ title: "Weekly roster", filename: "weekly-roster", columns: ["Employee", ...days],
         rows: filtered.map(person => [text(person.name), ...days.map(day => employeeShifts(person.id!, day, shifts).map(shift => text(shift.label)).join("; ") || "—")]) }} />
-      {filtered.length ? filtered.map(person => <RecordCard key={person.id} title={text(person.name)} subtitle={text(person.employeeCode)}>
-        <Detail data={Object.fromEntries(days.map(day => [day, employeeShifts(person.id!, day, shifts).map(shift => text(shift.label)).join("; ") || "—"]))} />
-      </RecordCard>) : <Empty />}
+      {filtered.length ? filtered.map(person => <DeskCard key={person.id} title={text(person.name)} hint={text(person.employeeCode)}>
+        <InfoRows rows={days.map(day => ({ label: dateLabel(day), value: employeeShifts(person.id!, day, shifts).map(shift => text(shift.label)).join("; ") || "—" }))} />
+      </DeskCard>) : <Empty />}
       <Section title="Shifts in this week">
-        {weekShifts.length ? weekShifts.map(shift => <RecordCard key={shift.id} title={text(shift.label)} subtitle={`${dateLabel(attendanceDay(shift.startsAt))} · ${new Date(text(shift.startsAt)).toLocaleTimeString()} → ${new Date(text(shift.endsAt)).toLocaleTimeString()}`} badge={text(shift.status)}>
+        {weekShifts.length ? weekShifts.map(shift => <DeskCard key={shift.id} title={text(shift.label)} hint={`${dateLabel(attendanceDay(shift.startsAt))} · ${new Date(text(shift.startsAt)).toLocaleTimeString()} → ${new Date(text(shift.endsAt)).toLocaleTimeString()} · ${text(shift.status)}`}>
           <Detail data={{ Assignments: shiftDuties(shift).map(duty => `${text(duty.partyName)}${duty.nozzleLabel ? ` · ${text(duty.nozzleLabel)}` : ""}`) }} />
           {mayWrite && ["upcoming", "open"].includes(text(shift.status)) && !query.error ? <>
             <Button title="Edit staff roster" disabled={write.busy} onPress={() => openShift(shift)} />
@@ -78,7 +78,7 @@ export function WeeklyRoster({ onFormOpenChange }: { onFormOpenChange?: (open: b
                 void write.save(`/api/shifts/${shift.id}`, { assign: { partyId: duty.partyId, nozzleIds: [] } }, "PATCH").catch(() => { /* useWrite surfaces the server failure. */ });
               })} />)}
           </> : null}
-        </RecordCard>) : <Empty text="No shifts in this week. Create a shift using Manage shifts." />}
+        </DeskCard>) : <Empty text="No shifts in this week. Create a shift using Manage shifts." />}
       </Section>
     </> : null}
   </Screen>;

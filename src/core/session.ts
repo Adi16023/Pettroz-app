@@ -11,10 +11,14 @@ import { useTabBarStore } from "./tab-bar";
 interface Session {
   user: User | null; token: string | null; outlets: Outlet[]; outletId: string;
   ready: boolean; busy: boolean; error: string | null; landingSplash: boolean;
+  /** Full-app BrandLoader overlay (outside screen chrome / tab bar). */
+  brandSplash: boolean;
   restore: () => Promise<void>;
   login: (phone: string, password: string) => Promise<void>;
   logout: (reason?: string) => Promise<void>;
   finishLandingSplash: () => void;
+  showBrandSplash: () => void;
+  hideBrandSplash: () => void;
   setOutlet: (id: string) => void;
   refreshIdentity: () => Promise<void>;
 }
@@ -46,7 +50,7 @@ async function loadIdentity(token: string, suppliedUser?: User) {
   return { user, outlets };
 }
 export const useSession = create<Session>((set, get) => ({
-  user: null, token: null, outlets: [], outletId: "", ready: false, busy: false, error: null, landingSplash: false,
+  user: null, token: null, outlets: [], outletId: "", ready: false, busy: false, error: null, landingSplash: false, brandSplash: false,
   restore: async () => {
     const activeAttempt = ++attempt;
     set({ ready: false, error: null });
@@ -93,11 +97,13 @@ export const useSession = create<Session>((set, get) => ({
     configureAuth(null);
     clearPrivateCache();
     useTabBarStore.setState({ holders: {} });
-    set({ user: null, token: null, outlets: [], outletId: "", busy: false, ready: true, error: reason ?? null, landingSplash: false });
+    set({ user: null, token: null, outlets: [], outletId: "", busy: false, ready: true, error: reason ?? null, landingSplash: false, brandSplash: false });
     try { await storeToken(null); }
     catch (error) { set({ error: `Signed out, but secure storage could not be cleared: ${messageOf(error)}` }); }
   },
   finishLandingSplash: () => set({ landingSplash: false }),
+  showBrandSplash: () => set({ brandSplash: true }),
+  hideBrandSplash: () => set({ brandSplash: false }),
   setOutlet: (id) => {
     if (!get().outlets.some(outlet => outlet.id === id)) throw new Error("You do not have access to that outlet.");
     clearPrivateCache();

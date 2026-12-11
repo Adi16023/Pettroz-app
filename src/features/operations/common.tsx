@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, BackHandler } from "react-native";
+import { BackHandler } from "react-native";
 import { usePreventRemove, useNavigation } from "expo-router/react-navigation";
 import { Button, ErrorNotice, Field, Label, Loading, Row, Section } from "../../ui";
 import { messageOf } from "../../core/api";
+import { registerNestedBack, useNestedBackId } from "../../ui/nested-back";
+import { confirmDiscard } from "../../ui/confirm";
 import type { User } from "../../core/types";
 
 export const managers = (user: User | null) => !!user && ["owner", "manager", "super_admin"].includes(user.role);
@@ -21,10 +23,14 @@ export function useFormBack(back: () => void, dirty: boolean, busy = false, acti
   const close = useCallback(() => {
     if (busy) return;
     if (!dirty) return back();
-    Alert.alert("Discard changes?", "Unsaved changes will be lost.", [
-      { text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: back },
-    ]);
+    confirmDiscard(back);
   }, [back, busy, dirty]);
+  const nestedId = useNestedBackId();
+  useEffect(() => {
+    if (!active) return;
+    const key = {};
+    return registerNestedBack(close, nestedId, key);
+  }, [close, active, nestedId]);
   useEffect(() => {
     if (!active) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => { close(); return true; });
@@ -32,10 +38,7 @@ export function useFormBack(back: () => void, dirty: boolean, busy = false, acti
   }, [close, active]);
   usePreventRemove(active && (dirty || busy), ({ data }) => {
     if (busy) return;
-    Alert.alert("Discard changes?", "Unsaved changes will be lost.", [
-      { text: "Keep editing", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
-    ]);
+    confirmDiscard(() => navigation.dispatch(data.action));
   });
   return close;
 }
@@ -51,10 +54,7 @@ export function useDirtyGuard(dirty: boolean, busy = false) {
   const navigation = useNavigation();
   usePreventRemove(dirty || busy, ({ data }) => {
     if (busy) return;
-    Alert.alert("Discard changes?", "Unsaved changes will be lost.", [
-      { text: "Keep editing", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
-    ]);
+    confirmDiscard(() => navigation.dispatch(data.action));
   });
 }
 export function Numeric({ label, value, onChange, disabled = false }: { label: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {

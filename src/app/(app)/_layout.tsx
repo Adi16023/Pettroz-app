@@ -5,7 +5,6 @@ import { useSession } from "../../core/session";
 import { WorkspaceHeader } from "../../ui/workspace-header";
 import { colors, Loading } from "../../ui";
 import { fonts } from "../../ui/theme";
-
 export default function AppLayout() {
   const { user, ready, outletId } = useSession();
   if (!ready) return <Loading />;

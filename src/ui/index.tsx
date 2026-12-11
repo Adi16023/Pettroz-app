@@ -8,9 +8,23 @@ import { Icon, type IconName } from "./icon";
 import { Stamp, type StampTone } from "./charts";
 import { Text, TextInput } from "./typography";
 import { colors, surface } from "./theme";
+import { QueryToolbarProvider } from "./query-toolbar";
+import { SheetModal } from "./sheet-modal";
+import { hrms } from "./hrms-theme";
 import type { DenominationMeta } from "../core/denominations";
 export { colors } from "./theme";
+export { SheetModal } from "./sheet-modal";
+export { hrms, hrmsSurface } from "./hrms-theme";
+export {
+  HrmsCta, HrmsListCard, HrmsPageHeader, HrmsProgressRing, HrmsQuickGrid, HrmsSearch, HrmsSegmented,
+  HrmsSoftCard, HrmsStatRow, HrmsStatusChip, HrmsStatusDot, HrmsSummaryCard, HrmsTimeline, HrmsWeekStrip,
+} from "./hrms-chrome";
 export { ChartCard, HorizontalBars, KpiCard, KpiGrid, MoneyBars, Stamp, TankGauges, productColor } from "./charts";
+export {
+  ActionPills, DateField, DateRangeBar, DeskCard, DeskRow, DeskSearch, FilterChips, FilterDate, InfoRows,
+  QtyStepper, QuickActions, SummaryList, useDateRange,
+} from "./desk";
+export { DateTimeField, TimeField } from "./time-field";
 export type { BarItem, KpiWash, StampTone } from "./charts";
 
 export function Screen({ title, subtitle, action, children, refreshing, onRefresh, showHeading = true }: {
@@ -21,7 +35,7 @@ export function Screen({ title, subtitle, action, children, refreshing, onRefres
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.screen}
       refreshControl={onRefresh ? <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} tintColor={colors.primary} /> : undefined}>
       {showHeading ? <View style={s.heading}><View style={s.flex}><Text accessibilityRole="header" style={s.title}>{title}</Text>{subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}</View>{action}</View> : null}
-      {children}
+      <QueryToolbarProvider>{children}</QueryToolbarProvider>
     </ScrollView>
   </KeyboardAvoidingView>;
 }
@@ -125,8 +139,8 @@ export function Picker({ label, value, options, onChange, disabled, compact }: {
       <Text style={[s.body, compact && s.pickerCompactText, s.flex]} numberOfLines={1}>{selected?.label ?? "Select..."}</Text>
       <Icon name="chevron-down" size={compact ? 14 : 16} color={colors.muted} />
     </Pressable>
-    <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-      <View style={s.modal}><Pressable style={s.scrim} accessibilityLabel="Close options" onPress={() => setOpen(false)} /><View style={s.sheet}>
+    <SheetModal visible={open} onClose={() => setOpen(false)} closeLabel="Close options">
+      <View style={s.sheet}>
         <Row><Text style={[s.sectionTitle, s.flex]}>{label}</Text><Button title="Done" variant="secondary" onPress={() => setOpen(false)} /></Row>
         {options.length > 8 ? <Field label="Search" value={search} onChangeText={setSearch} /> : null}
         <ScrollView keyboardShouldPersistTaps="handled">{options.filter(item => item.label.toLowerCase().includes(search.toLowerCase())).map(item =>
@@ -137,8 +151,8 @@ export function Picker({ label, value, options, onChange, disabled, compact }: {
             <Text style={[s.body, s.flex, item.value === value && { color: colors.primary, fontWeight: "700" }]}>{item.label}</Text>
             {item.value === value ? <Icon name="checkmark-circle" size={20} color={colors.primary} /> : null}
           </Pressable>)}</ScrollView>
-      </View></View>
-    </Modal>
+      </View>
+    </SheetModal>
   </View>;
 }
 /** Searchable vehicle select with optional create-from-search (web VehicleNumberSelect parity). */
@@ -218,14 +232,12 @@ export function SearchableCustomerSelect({
       </Text>
       <Icon name="chevron-down" size={compact ? 14 : 16} color={colors.muted} />
     </Pressable>
-    <Modal visible={open} transparent animationType="slide" onRequestClose={closeAll}>
-      <View style={s.modal}>
-        <Pressable style={s.scrim} accessibilityLabel="Close customer options" onPress={closeAll} />
+    <SheetModal visible={open} onClose={closeAll} closeLabel="Close customer options">
         <View style={s.sheet}>
           {creating ? <>
             <Row>
               <Text style={[s.sectionTitle, s.flex]}>Add customer</Text>
-              <Button title="Back" variant="secondary" disabled={busy} onPress={() => { setCreating(false); setError(null); }} />
+              <Button title="Done" variant="secondary" disabled={busy} onPress={() => { setCreating(false); setError(null); }} />
             </Row>
             <ErrorNotice message={error} />
             <Field label="Customer name" value={draftName} onChangeText={setDraftName} />
@@ -284,8 +296,7 @@ export function SearchableCustomerSelect({
             </ScrollView>
           </>}
         </View>
-      </View>
-    </Modal>
+    </SheetModal>
   </View>;
 }
 
@@ -331,8 +342,7 @@ export function VehicleNumberSelect({
       <Text style={[s.body, s.flex, !value && { color: colors.muted }]}>{value || placeholder}</Text>
       <Icon name="chevron-down" size={16} color={colors.muted} />
     </Pressable>
-    <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-      <View style={s.modal}><Pressable style={s.scrim} accessibilityLabel="Close vehicle options" onPress={() => setOpen(false)} />
+    <SheetModal visible={open} onClose={() => setOpen(false)} closeLabel="Close vehicle options">
         <View style={s.sheet}>
           <Row><Text style={[s.sectionTitle, s.flex]}>{label}</Text><Button title="Done" variant="secondary" onPress={() => setOpen(false)} /></Row>
           <Field label="Search vehicle" value={search} autoCapitalize="characters" onChangeText={setSearch} />
@@ -350,8 +360,7 @@ export function VehicleNumberSelect({
             {!visible.length && !canCreate ? <Text style={s.subtitle}>{list.length ? "No vehicle numbers match." : "No vehicles yet — type to add one."}</Text> : null}
           </ScrollView>
         </View>
-      </View>
-    </Modal>
+    </SheetModal>
   </View>;
 }
 export function RecordCard({ title, subtitle, badge, badgeTone, onPress, children }: {
@@ -426,6 +435,17 @@ export function Tabs({ value, options, onChange }: { value: string; options: { l
       <Text style={[s.tabText, value === option.value && s.tabTextActive]}>{option.label}</Text>
     </Pressable>)}</ScrollView>;
 }
+
+/** Soft cream chip tabs for the attendance HRMS workspace. */
+export function HrmsTabs({ value, options, onChange }: { value: string; options: { label: string; value: string }[]; onChange: (value: string) => void }) {
+  return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hrmsTabs}>{options.map(option => {
+    const active = option.value === value;
+    return <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => onChange(option.value)}
+      style={[s.hrmsTab, active && s.hrmsTabActive]}>
+      <Text style={[s.hrmsTabText, active && s.hrmsTabTextActive]}>{option.label}</Text>
+    </Pressable>;
+  })}</ScrollView>;
+}
 export function Detail({ data }: { data: Record<string, unknown> }) {
   const hidden = /password|token|secret|^id$|Id$|Ids$|^profile$|^entry$/i;
   return <View style={{ gap: 12 }}>{Object.entries(data).filter(([key, value]) => value != null && !hidden.test(key)).map(([key, value]) =>
@@ -472,6 +492,14 @@ const s = StyleSheet.create({
   denomRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   tabs: { gap: 3, padding: 3, backgroundColor: colors.subtle, borderRadius: 6 }, tab: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 4 },
   tabActive: { backgroundColor: colors.background }, tabText: { color: colors.muted, fontWeight: "500", fontSize: 16 }, tabTextActive: { color: colors.ink },
+  hrmsTabs: { gap: 8, paddingVertical: 4, paddingHorizontal: 2 },
+  hrmsTab: {
+    minHeight: 40, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8,
+    borderRadius: 999, backgroundColor: hrms.surface, borderWidth: 1, borderColor: hrms.border,
+  },
+  hrmsTabActive: { backgroundColor: colors.secondary, borderColor: colors.secondary },
+  hrmsTabText: { color: colors.muted, fontWeight: "600", fontSize: 14 },
+  hrmsTabTextActive: { color: colors.secondaryForeground },
   saveShiftOverlay: { flex: 1, justifyContent: "center", paddingHorizontal: 24, backgroundColor: "#1a1c2966" },
   saveShiftScrim: { ...StyleSheet.absoluteFill },
   saveShiftCard: {

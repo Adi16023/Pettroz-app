@@ -7,7 +7,10 @@ import { useSession } from "../../core/session";
 import { money, quantity, today, validDate, required, numberInput, dateLabel } from "../../core/format";
 import type { Equipment, Document, Shift } from "../../core/types";
 import { stockKl } from "../finance/fuel-stock";
-import { Screen, Section, Label, Field, KpiCard, KpiGrid, Picker, Button, ErrorNotice, Empty, RecordCard, Stat, Badge } from "../../ui";
+import {
+  DateField, DateRangeBar, DeskCard, DeskRow, Empty, ErrorNotice, Field, FilterChips, InfoRows,
+  KpiCard, KpiGrid, Label, Button, Picker, Screen, Section, Stat, SummaryList, useDateRange,
+} from "../../ui";
 import { FormActions, Numeric, QueryState, managers, permitted, useDirtyGuard, useFeedback, useFormBack } from "./common";
 import { interpolateDip } from "./dip-model";
 import { useDailyOverview, useOperationsBooks } from "./daily-overview";
@@ -38,7 +41,7 @@ export function DsrScreen() {
       const key = (value: Date) => value.toISOString().slice(0, 10);
       return { from: key(start), to: key(end) };
     }
-    return { from: fuelFrom, to: fuelTo };
+    return { from: fuelFrom <= fuelTo ? fuelFrom : fuelTo, to: fuelFrom <= fuelTo ? fuelTo : fuelFrom };
   }, [fuelRange, day, fuelFrom, fuelTo]);
   const books = useOperationsBooks(fuelBounds.from, fuelBounds.to);
   const fuelRows = useMemo(() => {
@@ -71,16 +74,17 @@ export function DsrScreen() {
       setDirty(false); setNote(null); feedback.setNotice(nextLocked ? "Day locked." : "Day saved and unlocked.");
     } catch (error) { feedback.fail(error); }
   }
-  function applyDate() {
+  function applyDate(next: string) {
+    setDate(next);
     try {
-      validDate(date);
-      if (dirty) { Alert.alert("Discard note changes?", "The note is not saved.", [{ text: "Keep editing", style: "cancel" }, { text: "Change date", style: "destructive", onPress: () => { setDirty(false); setNote(null); setDay(date); setFuelRange(date === today() ? "today" : "custom"); setFuelFrom(date); setFuelTo(date); feedback.setNotice(null); } }]); return; }
-      setDay(date); setNote(null); setFuelRange(date === today() ? "today" : "custom"); setFuelFrom(date); setFuelTo(date); feedback.setNotice(null); feedback.setError(null);
+      validDate(next);
+      if (dirty) { Alert.alert("Discard note changes?", "The note is not saved.", [{ text: "Keep editing", style: "cancel" }, { text: "Change date", style: "destructive", onPress: () => { setDirty(false); setNote(null); setDay(next); setFuelRange(next === today() ? "today" : "custom"); setFuelFrom(next); setFuelTo(next); feedback.setNotice(null); } }]); return; }
+      setDay(next); setNote(null); setFuelRange(next === today() ? "today" : "custom"); setFuelFrom(next); setFuelTo(next); feedback.setNotice(null); feedback.setError(null);
     } catch (error) { feedback.fail(error); }
   }
-  return <Screen title="Daily Sales Report" subtitle="Saved sales with web dashboard business-day and credit/tender booking rules."
+  return <Screen title="Daily Sales Report" subtitle={`${dateLabel(day)} · ${locked ? "Locked" : "Open"}`}
     refreshing={query.isRefetching || documents.isRefetching || books.isRefetching} onRefresh={() => { void query.refetch(); void documents.refetch(); void overview.refetch(); void books.refetch(); }}>
-    <Section><Field label="Business date (YYYY-MM-DD)" value={date} onChangeText={setDate} /><Button title="Load day" variant="secondary" disabled={write.busy} onPress={applyDate} /></Section>
+    <DateField label="Business date" value={date} onChange={applyDate} />
     <QueryState query={query} /><QueryState query={documents} /><QueryState query={{ isPending: overview.isPending, error: overview.error, refetch: overview.refetch }} /><ErrorNotice message={feedback.error ?? write.error} />{feedback.notice && <Label>{feedback.notice}</Label>}
     {overview.data ? <>
       <KpiGrid>
@@ -93,24 +97,37 @@ export function DsrScreen() {
         <KpiCard label="Credit sales" value={money(overview.data.credit)} icon="users" wash="credit" span="half" />
       </KpiGrid>
     </> : null}
-    <Section title="Fuel summary">
-      <Picker label="Fuel summary range" value={fuelRange} options={FUEL_RANGES.map(item => ({ value: item.id, label: item.label }))} onChange={value => setFuelRange(value as typeof fuelRange)} />
-      {fuelRange === "custom" ? <><Field label="From" value={fuelFrom} onChangeText={setFuelFrom} /><Field label="To" value={fuelTo} onChangeText={setFuelTo} />
-        <Button title="Apply fuel range" variant="secondary" onPress={() => { try { validDate(fuelFrom); validDate(fuelTo); if (fuelFrom > fuelTo) throw new Error("From must not follow to."); feedback.setError(null); void books.refetch(); } catch (error) { feedback.fail(error); } }} /></> : null}
+    <DeskCard title="Fuel summary" hint={`${fuelRows.length} gun readings`}>
+      <FilterChips value={fuelRange} options={FUEL_RANGES.map(item => ({ value: item.id, label: item.label }))} onChange={value => setFuelRange(value as typeof fuelRange)} />
+      {fuelRange === "custom" ? <><DateField label="From" value={fuelFrom} onChange={setFuelFrom} /><DateField label="To" value={fuelTo} onChange={setFuelTo} /></> : null}
       <QueryState query={{ isPending: books.isPending, error: books.error, refetch: books.refetch }} />
-      {fuelRows.map(row => <RecordCard key={row.id} title={`${row.gun} · ${row.shift}`} subtitle={`${row.day} · ${row.staff}`}>
-        <Label>Open {quantity(row.opening)} → Close {quantity(row.closing)} · Test {quantity(row.testing)}</Label>
-        <Label>{quantity(row.litres)} L × {money(row.rate)} = {money(row.amount)}</Label>
-      </RecordCard>)}
+      {fuelRows.map(row => <DeskRow key={row.id} title={`${row.gun} · ${row.shift}`} subtitle={`${row.day} · ${row.staff}`}
+        meta={`Open ${quantity(row.opening)} → Close ${quantity(row.closing)} · Test ${quantity(row.testing)}`}
+        amount={money(row.amount)}>
+        <Label muted>{quantity(row.litres)} L × {money(row.rate)}</Label>
+      </DeskRow>)}
       {!books.isPending && !fuelRows.length ? <Empty text="No gun readings for this range." /> : null}
-    </Section>
-    {query.data && <><Section title={`${dateLabel(day)} · ${locked ? "Locked" : "Open"}`}><Label muted>Expense/deposit/purchase totals below come from the server day ledger, separate from reconciled sales. Locking makes closed shifts view-only.</Label></Section>
-      <Section title="Cash outflows">{Object.entries(query.data.cash).map(([label, amount]) => <Stat key={label} label={label} value={money(amount)} />)}</Section>
-      <Section title="Day shifts">{query.data.shifts.map(s => <RecordCard key={s.id} title={s.label} badge={s.status} subtitle={`Expected ${money(s.expectedCash)} · Declared ${s.declaredCash == null ? "—" : money(s.declaredCash)}`} />)}{!query.data.shifts.length && <Empty text="No shifts on this date." />}</Section>
-      <Section title="Day notes"><Field label="DSR note" value={note} multiline editable={managers(user) && !write.busy} onChangeText={v => { setNote(v); setDirty(true); }} />
-        {managers(user) && <><Button title="Save note" busy={write.busy} disabled={!documents.data} onPress={() => { void save(locked); }} />
-          <Button title={locked ? "Unlock DSR" : "Lock DSR"} variant={locked ? "secondary" : "danger"} busy={write.busy} disabled={!documents.data} onPress={() => Alert.alert(locked ? "Unlock DSR?" : "Lock DSR?", locked ? "Linked closed shift entries will become editable." : "Linked closed shift entries will become read-only.", [{ text: "Cancel", style: "cancel" }, { text: locked ? "Unlock" : "Lock", onPress: () => { void save(!locked); } }])} /></>}
-      </Section></>}
+      {fuelRows.length ? <SummaryList rows={[{ label: "Fuel litres", value: `${quantity(fuelRows.reduce((n, row) => n + row.litres, 0))} L` }]}
+        footer={{ label: "Fuel amount", value: money(fuelRows.reduce((n, row) => n + row.amount, 0)) }} /> : null}
+    </DeskCard>
+    {query.data ? <>
+      <Label muted>Expense/deposit/purchase totals below come from the server day ledger, separate from reconciled sales. Locking makes closed shifts view-only.</Label>
+      {query.data.collection && Object.keys(query.data.collection).length ? <DeskCard title="Collections">
+        <SummaryList rows={Object.entries(query.data.collection).map(([label, amount]) => ({ label: label.replace(/_/g, " "), value: money(amount) }))} />
+      </DeskCard> : null}
+      <DeskCard title="Cash outflows">
+        <SummaryList rows={Object.entries(query.data.cash).map(([label, amount]) => ({ label: label.replace(/_/g, " "), value: money(amount) }))} />
+      </DeskCard>
+      <DeskCard title="Day shifts">
+        {query.data.shifts.map(s => <DeskRow key={s.id} title={s.label} badge={s.status} subtitle={`Expected ${money(s.expectedCash)} · Declared ${s.declaredCash == null ? "—" : money(s.declaredCash)}`} amount={money(s.declaredCash ?? s.expectedCash)} />)}
+        {!query.data.shifts.length ? <Empty text="No shifts on this date." /> : null}
+      </DeskCard>
+      <DeskCard title="Day notes">
+        <Field label="DSR note" value={note} multiline editable={managers(user) && !write.busy} onChangeText={v => { setNote(v); setDirty(true); }} />
+        {managers(user) ? <><Button title="Save note" busy={write.busy} disabled={!documents.data} onPress={() => { void save(locked); }} />
+          <Button title={locked ? "Unlock DSR" : "Lock DSR"} variant={locked ? "secondary" : "danger"} busy={write.busy} disabled={!documents.data} onPress={() => Alert.alert(locked ? "Unlock DSR?" : "Lock DSR?", locked ? "Linked closed shift entries will become editable." : "Linked closed shift entries will become read-only.", [{ text: "Cancel", style: "cancel" }, { text: locked ? "Unlock" : "Lock", onPress: () => { void save(!locked); } }])} /></> : null}
+      </DeskCard>
+    </> : null}
   </Screen>;
 }
 
@@ -136,13 +153,11 @@ export function DipScreen() {
   const [form, setForm] = useState(false);
   const [selected, setSelected] = useState<DipReading | null>(null);
   const [tankFilter, setTankFilter] = useState("all");
-  const [from, setFrom] = useState(today());
-  const [to, setTo] = useState(today());
-  const [range, setRange] = useState({ from: today(), to: today() });
+  const period = useDateRange("today");
   const feedback = useFeedback();
   const write = useWrite();
   const [review, setReview] = useState("");
-  const close = useFormBack(() => { setSelected(null); setReview(""); }, !!review, write.busy, !!selected);
+  useFormBack(() => { setSelected(null); setReview(""); }, !!review, write.busy, !!selected);
   async function remove() {
     if (!selected) return;
     try {
@@ -178,11 +193,18 @@ export function DipScreen() {
   if (form) return <DipForm tanks={tankList} onBack={() => setForm(false)} />;
   if (selected) {
     const liveBook = tankList.find(tank => tank.id === selected.equipmentId)?.liveKl ?? stockKl(selected.bookQty);
-    return <Screen title={selected.equipmentLabel || "Dip reading"} action={<Button title="Back" variant="secondary" onPress={close} />}>
-    <ErrorNotice message={feedback.error ?? write.error} /><Section><Badge label={selected.status || "Recorded"} /><Label>{new Date(selected.at).toLocaleString()} · {selected.partyName}</Label>
-      <Stat label="Physical stock" value={`${quantity(stockKl(selected.qty) * 1000)} L`} /><Stat label="Book stock" value={`${quantity(liveBook * 1000)} L`} /><Stat label="Variation" value={`${quantity((stockKl(selected.qty) - liveBook) * 1000)} L`} />
-      <Label>Dip {selected.mm == null ? "—" : `${quantity(selected.mm)} mm`} · Shift {selected.shiftLabel || "Unlinked"}</Label><Label>{selected.remarks || "No remarks"}</Label>
-    </Section>
+    return <Screen title={selected.equipmentLabel || "Dip reading"}>
+    <ErrorNotice message={feedback.error ?? write.error} />
+    <DeskCard title={selected.status || "Recorded"} hint={`${new Date(selected.at).toLocaleString()} · ${selected.partyName}`}>
+      <InfoRows rows={[
+        { label: "Physical stock", value: `${quantity(stockKl(selected.qty) * 1000)} L` },
+        { label: "Book stock", value: `${quantity(liveBook * 1000)} L` },
+        { label: "Variation", value: `${quantity((stockKl(selected.qty) - liveBook) * 1000)} L` },
+        { label: "Dip", value: selected.mm == null ? "—" : `${quantity(selected.mm)} mm` },
+        { label: "Shift", value: selected.shiftLabel || "Unlinked" },
+        { label: "Remarks", value: selected.remarks || "No remarks" },
+      ]} />
+    </DeskCard>
     {managers(user) && <Section title="Review"><Label muted>The server supports review notes, not quantity edits. Add a corrected reading rather than overwriting a measurement.</Label>
       <Field label="Review reason" value={review} multiline onChangeText={setReview} /><Button title="Save review" busy={write.busy} onPress={() => { void saveReview(); }} />
       <Button title="Delete reading" variant="danger" busy={write.busy} onPress={() => Alert.alert("Delete dip reading?", "This permanently removes the history entry.", [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => { void remove(); } }])} /></Section>}
@@ -190,7 +212,7 @@ export function DipScreen() {
   }
   const rows = (readings.data ?? []).filter(r => {
     const date = new Date(r.at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    return (tankFilter === "all" || r.equipmentId === tankFilter) && date >= range.from && date <= range.to;
+    return (tankFilter === "all" || r.equipmentId === tankFilter) && date >= period.from && date <= period.to;
   });
   return <Screen title="Tank dip" action={permitted(user, "tank_dip") ? <Button title="Record dip" disabled={!tankList.length} onPress={() => setForm(true)} /> : undefined}
     refreshing={readings.isRefetching || tanks.isRefetching} onRefresh={() => { void readings.refetch(); void tanks.refetch(); }}>
@@ -201,12 +223,18 @@ export function DipScreen() {
       <KpiCard label="Physical stock" value={`${quantity(physical)} KL`} icon="droplets" wash="fuel" />
       <KpiCard label="Stock difference" value={`${quantity(diff)} KL`} icon="scale" wash="alert" />
     </KpiGrid>
-    <Section title="Live tank stocks">{tankList.map(t => <RecordCard key={t.id} title={`${t.label} · ${t.productName || "Unassigned fuel"}`} subtitle={`${quantity(t.liveKl * 1000)} / ${quantity(t.capacityKl * 1000)} L`} />)}</Section>
-    <Section title="History filters"><Picker label="Tank" value={tankFilter} options={[{ value: "all", label: "All tanks" }, ...tankList.map(t => ({ value: t.id, label: t.label }))]} onChange={setTankFilter} />
-      <Field label="From (YYYY-MM-DD)" value={from} onChangeText={setFrom} /><Field label="To (YYYY-MM-DD)" value={to} onChangeText={setTo} /><Button title="Apply dates" variant="secondary" onPress={() => { try { validDate(from); validDate(to); if (from > to) throw new Error("From must not follow to."); setRange({ from, to }); feedback.setError(null); } catch (error) { feedback.fail(error); } }} /></Section>
+    <DeskCard title="Live tank stocks">{tankList.map(t => <DeskRow key={t.id} title={`${t.label} · ${t.productName || "Unassigned fuel"}`}
+      subtitle={`${quantity(t.liveKl * 1000)} / ${quantity(t.capacityKl * 1000)} L`}
+      amount={t.capacityKl > 0 ? `${Math.round((t.liveKl / t.capacityKl) * 100)}%` : undefined} />)}</DeskCard>
+    <DeskCard title="History">
+      <FilterChips value={tankFilter} onChange={setTankFilter} options={[{ value: "all", label: "All tanks" }, ...tankList.map(t => ({ value: t.id, label: t.label }))]} />
+      <DateRangeBar range={period.range} from={period.from} to={period.to} onRange={period.setRange} onFrom={period.setCustomFrom} onTo={period.setCustomTo} />
+    </DeskCard>
     {rows.map(r => {
       const liveBook = tankList.find(tank => tank.id === r.equipmentId)?.liveKl ?? stockKl(r.bookQty);
-      return <RecordCard key={r.id} title={`${r.equipmentLabel} · ${quantity(stockKl(r.qty) * 1000)} L`} subtitle={`${dateLabel(r.at)} · ${r.partyName} · Difference ${quantity((stockKl(r.qty) - liveBook) * 1000)} L`} badge={r.status || "Recorded"} onPress={() => { feedback.setError(null); setSelected(r); }} />;
+      return <DeskRow key={r.id} title={r.equipmentLabel} subtitle={`${dateLabel(r.at)} · ${r.partyName}`}
+        meta={`Difference ${quantity((stockKl(r.qty) - liveBook) * 1000)} L`} amount={`${quantity(stockKl(r.qty) * 1000)} L`}
+        badge={r.status || "Recorded"} onPress={() => { feedback.setError(null); setSelected(r); }} />;
     })}
     {!readings.isLoading && !rows.length && <Empty text="No dip readings for these filters." />}
   </Screen>;
@@ -248,14 +276,14 @@ function DipForm({ tanks, onBack }: { tanks: (Equipment & { liveKl?: number; cap
     } catch (error) { feedback.fail(error); }
   }
   return <Screen title="Record tank dip"><ErrorNotice message={feedback.error ?? write.error} />
-    <Section><Picker label="Tank" value={tankId} options={tanks.filter(t => t.active !== false).map(t => ({ value: t.id, label: `${t.label} · ${t.productName ?? ""}` }))} onChange={v => { setTank(v); setValue(""); setUnit("litres"); }} />
+    <DeskCard><Picker label="Tank" value={tankId} options={tanks.filter(t => t.active !== false).map(t => ({ value: t.id, label: `${t.label} · ${t.productName ?? ""}` }))} onChange={v => { setTank(v); setValue(""); setUnit("litres"); }} />
       <Label>Book stock {quantity(liveKl * 1000)} L · Capacity {quantity(capacityKl * 1000)} L</Label>
       <Picker label="Entry unit" value={unit} options={[{ value: "litres", label: "Litres" }, ...(chart.length ? [{ value: "mm", label: "Millimetres (configured dip chart)" }] : [])]} onChange={v => { setUnit(v); setValue(""); }} />
       <Numeric label={`Physical reading (${unit === "mm" ? "mm" : "L"})`} value={value} onChange={setValue} />
       {conversionError && <ErrorNotice message={conversionError} />}
       {litres != null && <><Stat label="Physical" value={`${quantity(litres)} L`} /><Stat label="Physical less book" value={`${quantity(litres - liveKl * 1000)} L`} />{mm != null && <Label>Dip {quantity(mm)} mm</Label>}</>}
       {!chart.length && <Label muted>No configured chart. Enter measured litres directly; no estimated chart is substituted.</Label>}
-      <Field label="Remarks" value={remarks} onChangeText={setRemarks} multiline /></Section>
+      <Field label="Remarks" value={remarks} onChangeText={setRemarks} multiline /></DeskCard>
     <FormActions busy={write.busy} close={close} save={() => { void save(); }} title="Save formal reading" />
   </Screen>;
 }

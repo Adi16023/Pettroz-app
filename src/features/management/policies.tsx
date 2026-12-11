@@ -4,7 +4,7 @@ import { useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { Button, Detail, ErrorNotice, Label, Loading, RecordCard, Screen, Section, Tabs } from "../../ui";
 import { BUSINESS_TYPE_OPTIONS, resolveBusinessType, splitBusinessType } from "../../core/business-types";
-import { confirmAction, Editor, field, object, options, text, type FormField, type RecordData } from "./shared";
+import { confirmAction, Editor, field, object, options, text, useNestedDismiss, type FormField, type RecordData } from "./shared";
 import { POLICY_GROUPS, readPolicy, patchPolicy, SALARY_COMPONENTS, LEAVE_TYPES, type PolicyGroup } from "./policy-model";
 import { StaffScreen } from "./people";
 import { PolicyLogo } from "./files";
@@ -31,7 +31,12 @@ export function AttendancePolicies({ onFormOpenChange, forceBusinessProfile = fa
   const write = useWrite();
   const formOpen = Boolean(editing) || directoryForm || businessOpen;
   useEffect(() => { onFormOpenChange?.(formOpen); return () => onFormOpenChange?.(false); }, [formOpen, onFormOpenChange]);
-  useEffect(() => { if (forceBusinessProfile) setBusinessOpen(true); }, [forceBusinessProfile]);
+  const [seenForceBusiness, setSeenForceBusiness] = useState(false);
+  if (forceBusinessProfile && !seenForceBusiness) {
+    setSeenForceBusiness(true);
+    setBusinessOpen(true);
+  }
+  if (!forceBusinessProfile && seenForceBusiness) setSeenForceBusiness(false);
   const reportDirectory = useCallback((open: boolean) => setDirectoryForm(open), []);
   const saved = object(object(object(query.data?.prefs).attendance)[section]);
   const outlet = object(outlets.find(item => item.id === outletId));
@@ -41,6 +46,10 @@ export function AttendancePolicies({ onFormOpenChange, forceBusinessProfile = fa
       : section === "general" && control.source === "Company address" ? text(query.data?.officeAddress || [outlet.address, outlet.city].filter(Boolean).join(", ")) : control.fallback,
   })) }));
   const mayWrite = ["owner", "manager", "super_admin", "attendance"].includes(user?.role ?? "");
+  useNestedDismiss(directory, () => {
+    if (directoryForm) confirmAction("Discard user changes?", "Unsaved employee changes will be lost.", () => setDirectory(false));
+    else setDirectory(false);
+  });
   const error = query.error || people.error;
   async function saveGroup(group: PolicyGroup, draft: RecordData) {
     const latest = await api<RecordData>(dealerPath);
@@ -64,10 +73,7 @@ export function AttendancePolicies({ onFormOpenChange, forceBusinessProfile = fa
     setNotice("Business profile saved.");
     setBusinessOpen(false);
   }
-  if (directory) return <><Section><Button title="Back to attendance user policies" variant="secondary" onPress={() => {
-    if (directoryForm) confirmAction("Discard user changes?", "Unsaved employee changes will be lost.", () => setDirectory(false));
-    else setDirectory(false);
-  }} /></Section><StaffScreen onFormOpenChange={reportDirectory} /></>;
+  if (directory) return <StaffScreen onFormOpenChange={reportDirectory} />;
   if (businessOpen) {
     const storedType = splitBusinessType(text(user?.businessType || query.data?.businessType));
     return <Editor title="Business profile" initial={{

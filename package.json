@@ -50,7 +50,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "eslint .",
-    "export": "expo export --platform all"
+    "export": "expo export --platform all",
+    "apk": "bash scripts/build-apk.sh"
   },
   "private": true
 }

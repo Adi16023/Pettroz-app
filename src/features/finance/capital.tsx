@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useResource, useWrite } from "../../core/query";
 import { dateLabel, money, numberInput, required, validDate } from "../../core/format";
-import { Button, Detail, Empty, Field, KpiCard, KpiGrid, Label, RecordCard, Screen, Section, Tabs } from "../../ui";
+import { Button, DeskCard, DeskRow, DeskSearch, Empty, FilterChips, InfoRows, KpiCard, KpiGrid, Label, Screen } from "../../ui";
 import { type Capital, type Draft, Form, ResourceStatus, amountField, dateField, newDocument, noteField, options, ready, round2, sum, useDocs, useFinance, useLocalBack } from "./shared";
 import { unpackPurchaseNote } from "./purchase-model";
 
@@ -50,15 +50,19 @@ export function CapitalScreen() {
           : values.kind === "loan" ? "Money borrowed for the pump. This is a loan to repay, not income."
             : "This creates a posted capital entry and matching transaction together on the server."
     }</Label>}</Form>;
-  if (selected) return <Screen title={selected.party} action={<Button title="Back" variant="secondary" onPress={() => setSelected(null)} />}>
-    <Section><Detail data={{ kind: selected.kind, date: dateLabel(selected.docDate), amount: money(selected.amount), mode: selected.mode,
-      status: selected.status, note: selected.note }} /></Section><Label muted>Posted capital is immutable; the API does not expose edit or delete actions.</Label>
+  if (selected) return <Screen title={selected.party}>
+    <DeskCard><InfoRows rows={[
+      { label: "Kind", value: selected.kind.replace(/_/g, " ") }, { label: "Date", value: dateLabel(selected.docDate) },
+      { label: "Amount", value: money(selected.amount) }, { label: "Mode", value: selected.mode },
+      { label: "Status", value: selected.status }, { label: "Note", value: selected.note },
+    ]} /></DeskCard>
+    <Label muted>Posted capital is immutable; the API does not expose edit or delete actions.</Label>
   </Screen>;
   const rows = ((book === "capital" ? capital.data : transactions.data) ?? []).filter(row => `${row.party} ${row.kind} ${row.note}`.toLowerCase().includes(search.toLowerCase()));
   return <Screen title="Capital & transactions" refreshing={capital.isFetching || transactions.isFetching || deposits.isFetching || purchases.isFetching}
     onRefresh={() => { void capital.refetch(); void transactions.refetch(); void deposits.refetch(); void purchases.refetch(); }}
     action={canWrite ? <Button title="Record" onPress={() => setDraft({ ...newDocument(), kind: "investment", party: "" })} /> : undefined}>
-    <Tabs value={book} options={options(["capital", "transactions"])} onChange={setBook} />
+    <FilterChips value={book} onChange={setBook} options={[{ value: "capital", label: "Capital" }, { value: "transactions", label: "Transactions" }]} />
     <ResourceStatus queries={[capital, transactions, deposits, purchases]} />
     {ready([capital, transactions, deposits, purchases]) ? <>
       <KpiGrid>
@@ -67,9 +71,9 @@ export function CapitalScreen() {
         <KpiCard label="Loans outstanding" value={money(loansOutstanding)} hint={loanRepaid > 0 ? `Borrowed ${money(loanBorrowed)} · repaid ${money(loanRepaid)}` : undefined} icon="landmark" wash="upi" />
         <KpiCard label="Bank balance" value={money(bankBalance)} hint="Deposits minus B2B and fuel paid from bank" icon="building" wash="upi" />
       </KpiGrid>
-      <Field label="Search" value={search} onChangeText={setSearch} />
-      {!rows.length ? <Empty /> : rows.map(row => <RecordCard key={row.id} title={row.party}
-        subtitle={`${dateLabel(row.docDate)} · ${row.mode}`} badge={row.kind} onPress={() => setSelected(row)}><Label>{money(row.amount)}</Label></RecordCard>)}
+      <DeskSearch value={search} onChangeText={setSearch} placeholder="Search party, kind or note" />
+      {!rows.length ? <Empty /> : rows.map(row => <DeskRow key={row.id} title={row.party}
+        subtitle={`${dateLabel(row.docDate)} · ${row.mode}`} badge={row.kind} amount={money(row.amount)} onPress={() => setSelected(row)} />)}
     </> : null}
   </Screen>;
 }

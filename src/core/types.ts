@@ -46,7 +46,7 @@ export interface Party extends User {
 export interface Product {
   id: string; name: string; kind: string; active?: boolean; unit?: string;
   purchasePrice?: number | null; sellingPrice?: number | null; onHand?: number; minQty?: number;
-  stockBatches?: ApiRecord[]; priceHistory?: ApiRecord[];
+  stockBatches?: ApiRecord[]; priceHistory?: ApiRecord[]; imageUrl?: string | null;
 }
 export interface Equipment {
   id: string; label: string; kind?: string; productId?: string; productName?: string;

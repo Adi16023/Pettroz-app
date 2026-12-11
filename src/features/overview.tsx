@@ -60,7 +60,7 @@ const DRAWER_MODULES = new Set(["settings", "offers", "exports", "audit", "suppo
 
 const HOME_MODULES = [
   "admin-users", "sales", "lube", "expenses", "dip", "stock-variation", "capital", "cash",
-  "credit", "purchases", "banking", "staff", "contacts",
+  "credit", "purchases", "banking", "vendors", "staff", "contacts",
 ];
 
 function weekKeys(): string[] {
