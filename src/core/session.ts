@@ -7,6 +7,7 @@ import { sessionExpiresAt } from "./session-time";
 import { clearPrivateCache } from "./cache";
 import { warmDesk } from "./desk";
 import { useTabBarStore } from "./tab-bar";
+import { roleLoginError } from "./portal";
 
 interface Session {
   user: User | null; token: string | null; outlets: Outlet[]; outletId: string;
@@ -45,6 +46,8 @@ async function loadIdentity(token: string, suppliedUser?: User) {
   if (sessionExpiresAt(token) <= Date.now()) throw new Error("Your session has expired. Please sign in again.");
   configureAuth(token, () => { void useSession.getState().logout("Your session has expired. Please sign in again."); });
   const user = userSchema.parse(suppliedUser ?? await api<unknown>("/api/me"));
+  const roleError = roleLoginError(user.role);
+  if (roleError) throw new Error(roleError);
   const outlets = outletsSchema.parse(await api<unknown>("/api/outlets"));
   if (sessionExpiresAt(token) <= Date.now()) throw new Error("Your session has expired. Please sign in again.");
   return { user, outlets };

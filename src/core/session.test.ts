@@ -68,3 +68,11 @@ describe("secure session lifecycle", () => {
     expect(useSession.getState().error).toContain("could not be cleared");
   });
 });
+
+describe("petrozz blocks attendance sign in", () => {
+  it("rejects attendance accounts at login", async () => {
+    vi.mocked(api).mockResolvedValueOnce({ token: token(), user: { ...user, role: "attendance" } });
+    await expect(useSession.getState().login("9999999999", "pw")).rejects.toThrow(/Amigozz/);
+    expect(useSession.getState().user).toBeNull();
+  });
+});
