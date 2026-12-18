@@ -180,7 +180,7 @@ ensure_cmdline_tools "$ANDROID_HOME"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 
 log "Generating the Android project"
-CI=1 npx expo prebuild --platform android --no-install
+CI=1 npx expo prebuild --platform android --no-install --clean
 
 ensure_sdk_packages
 
