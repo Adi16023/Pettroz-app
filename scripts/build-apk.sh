@@ -180,7 +180,13 @@ ensure_cmdline_tools "$ANDROID_HOME"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 
 log "Generating the Android project"
-CI=1 npx expo prebuild --platform android --no-install --clean
+# Reuse the generated android/ project for fast rebuilds. Set CLEAN=1 after changing
+# icons, app.json or native config to regenerate it from scratch.
+PREBUILD_FLAGS="--platform android --no-install"
+if [ "${CLEAN:-0}" = "1" ] || [ ! -d "$ROOT/android" ]; then
+  PREBUILD_FLAGS="$PREBUILD_FLAGS --clean"
+fi
+CI=1 npx expo prebuild $PREBUILD_FLAGS
 
 ensure_sdk_packages
 
@@ -189,7 +195,8 @@ printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$ROOT/android/local.properties"
 log "Compiling release APK"
 (
   cd "$ROOT/android"
-  ./gradlew :app:assembleRelease --no-daemon
+  # arm64-v8a only: all modern phones, and ~4x less native compilation (override with ARCHS=...).
+  ./gradlew :app:assembleRelease --build-cache -PreactNativeArchitectures="${ARCHS:-arm64-v8a}"
 )
 
 APK_SRC=""
