@@ -72,6 +72,15 @@ export function SelfCheckInCard() {
     } catch (e) { setError(messageOf(e)); } finally { setBusy(false); }
   }
 
+  async function checkOut() {
+    if (!punch) return;
+    setError(null);
+    try {
+      await write.save(`/api/attendance/${punch.id}`, { checkOut: true, at: new Date().toISOString() }, "PATCH");
+      await own.refetch();
+    } catch (e) { setError(messageOf(e)); }
+  }
+
   let status = "";
   let tone: string = hrms.muted;
   if (punch) { status = punch.checkOut ? `Checked in ${clock(punch.checkIn)} · out ${clock(punch.checkOut)}` : `Checked in at ${clock(punch.checkIn)}`; tone = colors.success; }
@@ -85,6 +94,7 @@ export function SelfCheckInCard() {
     <Text style={[s.status, { color: tone }]}>{status}</Text>
     {fence && !punch ? <Text style={s.meta}>Allowed within {fence.radius} m of the pump</Text> : null}
     <ErrorNotice message={error ?? (write.error && !error ? write.error : null)} />
+    {punch && !punch.checkOut ? <HrmsCta title="Check out" busy={write.busy} onPress={() => { void checkOut(); }} /> : null}
     {!punch ? <>
       <HrmsCta title="Check in" disabled={!allowed} busy={busy || write.busy} onPress={() => { void checkIn(); }} />
       {fence ? <HrmsCta title="Refresh my location" variant="secondary" disabled={busy} onPress={() => { void refresh(); }} /> : null}
