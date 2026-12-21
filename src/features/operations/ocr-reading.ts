@@ -20,7 +20,9 @@ export function readingCandidates(text: string, opening: number, limit = 12): Re
     found.push({ value, text: clean, valid: Number.isFinite(opening) ? value >= opening : true });
   }
   const base = Number.isFinite(opening) ? opening : 0;
-  const valid = found.filter(c => c.valid).sort((a, b) => (a.value - base) - (b.value - base));
+  // A value equal to the opening is almost always the printed opening reading, so it goes last.
+  const rank = (c: ReadingCandidate) => (c.value === base ? Infinity : c.value - base);
+  const valid = found.filter(c => c.valid).sort((a, b) => rank(a) - rank(b));
   const rest = found.filter(c => !c.valid);
   return [...valid, ...rest].slice(0, limit);
 }

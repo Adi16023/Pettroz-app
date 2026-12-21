@@ -18,4 +18,9 @@ describe("readingCandidates", () => {
   it("returns nothing for text without numbers", () => {
     expect(readingCandidates("no digits here", 100)).toEqual([]);
   });
+  it("ranks the printed opening reading below the real closing on a slip", () => {
+    const out = readingCandidates("Opening : 12,300.00\nClosing : 12,845.50\nVolume : 545.50 L\n21-12-2026", 12300);
+    expect(out[0].value).toBe(12845.5);
+    expect(out[1].value).toBe(12300);
+  });
 });
