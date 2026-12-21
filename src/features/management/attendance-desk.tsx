@@ -20,6 +20,7 @@ import { confirmAction, Editor, field, text, useNestedDismiss, type RecordData }
 import { localDateTime, punchTime } from "./model";
 import { useAttendanceNav } from "./attendance-nav";
 import { PumpLocationCard } from "./attendance-map";
+import { SelfCheckInCard } from "./self-check-in";
 
 const crewOnly = (row: RecordData) => (row.role === "staff" || row.role === "manager") && row.active !== false;
 const clock = (value: unknown) => {
@@ -213,6 +214,7 @@ export function AttendanceDesk({ onFormOpenChange }: { onFormOpenChange?: (open:
       { label: "Absent", value: String(Math.max(0, crew.length - new Set(dayPunches.map(r => r.partyId)).size)), tone: "absent" },
     ]} />}
 
+    <SelfCheckInCard />
     <PumpLocationCard />
     <ErrorNotice message={error ? messageOf(error) : null} retry={reload} />
     <HrmsSearch value={search} onChangeText={setSearch} placeholder="Search employees" />

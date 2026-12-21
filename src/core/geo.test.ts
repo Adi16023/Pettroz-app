@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkFence, distanceLabel, distanceMeters, fenceOf, pointOf, validPoint } from "./geo";
+import { checkFence, distanceLabel, distanceMeters, fenceOf, pointOf, validPoint, withinRange } from "./geo";
 
 const pump = { lat: 17.385, lng: 78.4867, radius: 100 };
 
@@ -45,5 +45,13 @@ describe("geo", () => {
     expect(fenceOf({ geo: { lat: 0, lng: 0, radius: 100 } })).toBeNull();
     expect(fenceOf({ geo: { lat: 17.385, lng: 78.4867, radius: 0 } })).toBeNull();
     expect(fenceOf(undefined)).toBeNull();
+  });
+
+  it("only allows check-in when safely inside the range", () => {
+    expect(withinRange({ lat: 17.3851, lng: 78.4867 }, pump, 10).ok).toBe(true);
+    expect(withinRange({ lat: 17.39, lng: 78.4867 }, pump, 5)).toMatchObject({ ok: false, reason: "outside" });
+    // ~89 m away with a 30 m accuracy circle could really be outside the 100 m fence
+    expect(withinRange({ lat: 17.3858, lng: 78.4867 }, pump, 30)).toMatchObject({ ok: false, reason: "weak" });
+    expect(withinRange({ lat: 17.385, lng: 78.4867 }, pump, 5, true)).toMatchObject({ ok: false, reason: "mocked" });
   });
 });

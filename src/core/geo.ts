@@ -30,6 +30,23 @@ export function checkFence(point: GeoPoint, fence: Fence): FenceCheck {
   return { distance, inside: distance <= fence.radius, margin: fence.radius - distance };
 }
 
+export type RangeReason = "inside" | "outside" | "weak" | "mocked";
+export interface RangeCheck { ok: boolean; reason: RangeReason; distance: number; margin: number }
+
+/**
+ * Whether someone is safely inside the check-in area. The GPS accuracy is added to the distance,
+ * so a vague fix near the edge is refused (the server checks the plain distance, so this is stricter).
+ */
+export function withinRange(point: GeoPoint, fence: Fence, accuracy: number | null = null, mocked = false): RangeCheck {
+  const distance = distanceMeters(point, fence);
+  const margin = fence.radius - distance;
+  if (mocked) return { ok: false, reason: "mocked", distance, margin };
+  if (distance > fence.radius) return { ok: false, reason: "outside", distance, margin };
+  const worst = distance + Math.max(0, accuracy ?? 0);
+  if (worst > fence.radius) return { ok: false, reason: "weak", distance, margin };
+  return { ok: true, reason: "inside", distance, margin };
+}
+
 export function distanceLabel(meters: number): string {
   if (!Number.isFinite(meters)) return "—";
   if (meters < 1000) return `${Math.round(meters)} m`;

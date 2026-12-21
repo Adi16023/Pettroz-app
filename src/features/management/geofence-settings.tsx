@@ -3,6 +3,7 @@ import { StyleSheet, Switch, View } from "react-native";
 import { messageOf } from "../../core/api";
 import { readPosition } from "../../core/device-location";
 import { DEFAULT_RADIUS, distanceLabel, distanceMeters, fenceOf, RADIUS_CHOICES, type Fence } from "../../core/geo";
+import { canViewMap } from "../../core/geo-access";
 import { useResource, useWrite } from "../../core/query";
 import { useSession } from "../../core/session";
 import { Button, ErrorNotice, FilterChips, Label, Loading, Screen, Section } from "../../ui";
@@ -49,8 +50,8 @@ export function GeofenceSettings() {
   return <Screen title="Check-in area" subtitle="Where staff can check in" refreshing={outlets.isRefetching} onRefresh={() => { void outlets.refetch(); }}>
     <ErrorNotice message={error ?? (outlets.error ? messageOf(outlets.error) : null)} retry={() => { void outlets.refetch(); }} />
     {outlets.isLoading ? <Loading /> : <>
-      {fence ? <OsmMap fence={fence} markers={[{ lat: fence.lat, lng: fence.lng, label: "Pump", color: colors.primary }]} />
-        : <Section><Label muted>No check-in area is set. Staff can check in from anywhere until you set one.</Label></Section>}
+      {fence && canViewMap(user?.role) ? <OsmMap fence={fence} markers={[{ lat: fence.lat, lng: fence.lng, label: "Pump", color: colors.primary }]} />
+        : fence ? null : <Section><Label muted>No check-in area is set. Staff can check in from anywhere until you set one.</Label></Section>}
       {fence ? <Text style={s.meta}>{fence.radius} m around the pump{moved > 1 ? ` · pin moved ${distanceLabel(moved)}` : ""}</Text> : null}
       {canEdit ? <>
         <Button title={fence ? "Move pin to my location" : "Use my current location"} variant="secondary" busy={busy} onPress={() => { void pinHere(); }} />

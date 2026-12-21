@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { messageOf } from "../../core/api";
 import { readPosition, type Reading } from "../../core/device-location";
 import { checkFence, distanceLabel, fenceOf, pointOf } from "../../core/geo";
+import { canViewMap } from "../../core/geo-access";
 import { useResource } from "../../core/query";
 import { useSession } from "../../core/session";
 import { ErrorNotice } from "../../ui";
@@ -20,6 +21,7 @@ import { text, type RecordData } from "./shared";
  */
 export function PumpLocationCard({ punch }: { punch?: RecordData | null }) {
   const outletId = useSession(s => s.outletId);
+  const role = useSession(s => s.user?.role);
   const outlets = useResource<RecordData[]>("/api/outlets");
   const outlet = outlets.data?.find(row => row.id === outletId);
   const fence = fenceOf(outlet);
@@ -47,6 +49,8 @@ export function PumpLocationCard({ punch }: { punch?: RecordData | null }) {
     status = `${meCheck.inside ? "Inside" : "Outside"} the area · ${distanceLabel(meCheck.distance)} from the pump`;
     tone = meCheck.inside ? colors.success : colors.danger;
   } else if (fence) status = "Tap “Locate me” to check where you are.";
+
+  if (!canViewMap(role)) return null;
 
   return <HrmsSoftCard style={s.card}>
     <View style={s.head}>
