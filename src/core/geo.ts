@@ -1,5 +1,5 @@
 export interface GeoPoint { lat: number; lng: number }
-export interface Fence extends GeoPoint { radius: number }
+export interface Fence extends GeoPoint { radius: number; enforce?: boolean }
 
 export const DEFAULT_RADIUS = 100;
 export const RADIUS_CHOICES = [50, 100, 200, 500] as const;
@@ -56,13 +56,13 @@ export function pointOf(record: Record<string, unknown> | null | undefined): Geo
   return validPoint(point) ? point : null;
 }
 
-export function parseFence(raw: string | null): Fence | null {
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw) as Partial<Fence>;
-    const point = { lat: Number(value.lat), lng: Number(value.lng) };
-    const radius = Number(value.radius);
-    if (!validPoint(point) || !Number.isFinite(radius) || radius < 10 || radius > 5000) return null;
-    return { ...point, radius };
-  } catch { return null; }
+/** The check-in area the server stores on an outlet (`outlet.geo`), or null when none is set. */
+export function fenceOf(outlet: Record<string, unknown> | null | undefined): Fence | null {
+  const geo = outlet?.geo;
+  if (!geo || typeof geo !== "object") return null;
+  const g = geo as Record<string, unknown>;
+  const point = { lat: Number(g.lat), lng: Number(g.lng) };
+  const radius = Number(g.radius);
+  if (!validPoint(point) || !Number.isFinite(radius) || radius <= 0) return null;
+  return { ...point, radius, enforce: g.enforce === true };
 }

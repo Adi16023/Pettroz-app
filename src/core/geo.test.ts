@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkFence, distanceLabel, distanceMeters, parseFence, pointOf, validPoint } from "./geo";
+import { checkFence, distanceLabel, distanceMeters, fenceOf, pointOf, validPoint } from "./geo";
 
 const pump = { lat: 17.385, lng: 78.4867, radius: 100 };
 
@@ -39,10 +39,11 @@ describe("geo", () => {
     expect(pointOf(null)).toBeNull();
   });
 
-  it("parses a stored fence safely", () => {
-    expect(parseFence(JSON.stringify(pump))).toEqual(pump);
-    expect(parseFence("not json")).toBeNull();
-    expect(parseFence(JSON.stringify({ ...pump, radius: 5 }))).toBeNull();
-    expect(parseFence(null)).toBeNull();
+  it("reads the server's check-in area", () => {
+    expect(fenceOf({ geo: { lat: 17.385, lng: 78.4867, radius: 100, enforce: true } })).toEqual({ ...pump, enforce: true });
+    expect(fenceOf({ geo: null })).toBeNull();
+    expect(fenceOf({ geo: { lat: 0, lng: 0, radius: 100 } })).toBeNull();
+    expect(fenceOf({ geo: { lat: 17.385, lng: 78.4867, radius: 0 } })).toBeNull();
+    expect(fenceOf(undefined)).toBeNull();
   });
 });

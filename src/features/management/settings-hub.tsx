@@ -6,10 +6,11 @@ import { HrmsCta, HrmsListCard, HrmsPageHeader, HrmsSoftCard } from "../../ui/hr
 import { Text } from "../../ui/typography";
 import { hrms } from "../../ui/hrms-theme";
 import { AttendancePolicies } from "./policies";
+import { GeofenceSettings } from "./geofence-settings";
 import { useNestedDismiss } from "./shared";
 import type { IconName } from "../../ui/icon";
 
-type Pane = "menu" | "business" | "policies";
+type Pane = "menu" | "business" | "policies" | "geofence";
 
 export function SettingsHub() {
   const user = useSession(s => s.user);
@@ -21,6 +22,8 @@ export function SettingsHub() {
       <AttendancePolicies forceBusinessProfile={pane === "business"} />
     </View>;
   }
+
+  if (pane === "geofence") return <View style={{ flex: 1 }}><GeofenceSettings /></View>;
 
   const items: { key: Pane | "profile"; label: string; hint: string; icon: IconName; onPress: () => void }[] = [
     {
@@ -36,6 +39,13 @@ export function SettingsHub() {
       hint: "General, leave, payroll and user preferences",
       icon: "settings-outline",
       onPress: () => setPane("policies"),
+    },
+    {
+      key: "geofence",
+      label: "Check-in area",
+      hint: "Pump location and radius for staff check-in",
+      icon: "map-pin",
+      onPress: () => setPane("geofence"),
     },
   ];
 

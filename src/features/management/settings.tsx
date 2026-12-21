@@ -9,13 +9,14 @@ import { confirmAction, Editor, field, object, options, records, ResourceDesk, t
 import { StaffScreen } from "./people";
 import { equipmentLitres } from "./model";
 import { BrandingSettings } from "./files";
+import { GeofenceSettings } from "./geofence-settings";
 
 type SettingsProps = { onFormOpenChange?: (open: boolean) => void };
 const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const SETTING_TABS = [
   { value: "outlet", label: "Outlet" }, { value: "products", label: "Products" }, { value: "tanks", label: "Tanks" },
   { value: "nozzles", label: "Pumps & nozzles" }, { value: "staff", label: "Staff" }, { value: "payments", label: "Payment modes" },
-  { value: "banks", label: "Bank accounts" }, { value: "shifts", label: "Shift types" }, { value: "invoice", label: "Invoice" },
+  { value: "banks", label: "Bank accounts" }, { value: "geofence", label: "Check-in area" }, { value: "shifts", label: "Shift types" }, { value: "invoice", label: "Invoice" },
   { value: "messages", label: "Messages" }, { value: "preferences", label: "Preferences" }, { value: "permissions", label: "Permissions" },
   { value: "branding", label: "Branding" },
 ];
@@ -33,7 +34,7 @@ export function SettingsScreen() {
     <View><Tabs value={tab} options={SETTING_TABS} onChange={switchTab} /></View>
     <View key={tab} style={{ flex: 1 }}>
       {tab === "products" ? <ProductsSettings {...props} /> : tab === "tanks" || tab === "nozzles" ? <EquipmentSettings kind={tab === "tanks" ? "tank" : "nozzle"} {...props} />
-        : tab === "payments" ? <PaymentSettings {...props} /> : tab === "banks" ? <BankSettings {...props} />
+        : tab === "payments" ? <PaymentSettings {...props} /> : tab === "banks" ? <BankSettings {...props} /> : tab === "geofence" ? <GeofenceSettings />
           : tab === "shifts" ? <ShiftTypeSettings /> : tab === "branding" ? <BrandingSettings {...props} /> : tab === "staff" || tab === "permissions" ? <StaffScreen permissionsOnly={tab === "permissions"} {...props} />
             : <OutletSettings section={tab} {...props} />}
     </View>
