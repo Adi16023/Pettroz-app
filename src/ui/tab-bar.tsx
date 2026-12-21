@@ -40,7 +40,7 @@ type TabBarProps = {
 /**
  * Flat white menu bar only claims layout height. Billing rises as a dome on
  * root tabs and animates down (still on the dark circle) on nested screens.
- * Attendance role uses a Nexora-style flat bar with no billing dome.
+ * Admin, HR and employee roles use a Nexora-style flat bar with no billing dome.
  */
 export function AppTabBar({ state, descriptors, emitter, navigateToTab }: TabBarProps) {
   const insets = useSafeAreaInsets();

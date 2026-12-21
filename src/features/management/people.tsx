@@ -312,7 +312,7 @@ export function AdminUsersScreen() {
   });
   return <ResourceDesk suppliedRows={query.data ?? []} loading={query.isLoading}
     loadError={query.error ? messageOf(query.error) : null} refresh={() => { void query.refetch(); }} config={{
-      title: "User directory", subtitle: "All active web directory roles. Create dealers or attendance logins.", path: null,
+      title: "User directory", subtitle: "All active web directory roles. Create dealers or admin logins.", path: null,
       fields: [
         field("name", "Name", { required: true }), field("phone", "Mobile", { kind: "phone", required: true }),
         field("email", "Email", { kind: "email" }), field("password", "Initial password", { kind: "password", required: true }),
