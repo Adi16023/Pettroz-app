@@ -26,6 +26,15 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false
+          }
+        }
+      ],
       "expo-router",
       "expo-secure-store",
       "expo-font",
@@ -45,7 +54,8 @@
           "image": "./assets/wordmark.png",
           "imageWidth": 220
         }
-      ]
+      ],
+      "expo-build-properties"
     ]
   }
 }
