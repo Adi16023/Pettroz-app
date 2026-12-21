@@ -5,7 +5,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import type { ComponentProps } from "react";
 import { Text } from "./typography";
 import { Icon } from "./icon";
-import { PettrozLogo } from "./pettroz-logo";
+import { PetrozzLogo } from "./petrozz-logo";
 import { brandLogoSource } from "../core/brands";
 import { scoped } from "../core/api";
 import { useResource } from "../core/query";
@@ -32,7 +32,7 @@ const DRAWER_LINKS: { id: string; label: string; icon: ComponentProps<typeof Ico
   { id: "admin-support", label: "Support", icon: "life-buoy" },
 ];
 
-/** Sticky app header: official red Pettroz wordmark, notifications, profile drawer. */
+/** Sticky app header: official Petrozz logo, notifications, profile drawer. */
 export function WorkspaceHeader() {
   const { user, outlets, outletId, setOutlet, logout } = useSession();
   const pathname = usePathname();
@@ -132,8 +132,8 @@ export function WorkspaceHeader() {
   return <>
     <View style={s.shell}>
       <View style={s.row}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Pettroz" onPress={goBack} style={s.brand}>
-          <PettrozLogo height={28} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Petrozz" onPress={goBack} style={s.brand}>
+          <PetrozzLogo height={28} />
         </Pressable>
 
         <View style={s.actions}>

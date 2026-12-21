@@ -16,7 +16,7 @@ export default function Login() {
   if (user) return <Redirect href="/" />;
   return <SafeAreaView style={s.page}><KeyboardAvoidingView style={s.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-      <View style={s.brand}><Image source={require("../../assets/wordmark.png")} style={{ width: 170, height: 50 }} resizeMode="contain" accessibilityLabel="Pettroz" /></View>
+      <View style={s.brand}><Image source={require("../../assets/wordmark.png")} style={{ width: 220, height: 62 }} resizeMode="contain" accessibilityLabel="Petrozz" /></View>
       <View style={s.form}><Text accessibilityRole="header" style={s.formTitle}>Sign in</Text>
         <Field label="Phone number" icon="call-outline" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" autoCapitalize="none" placeholder="Registered mobile" editable={!busy} />
         <Field label="Password" icon="lock-closed-outline" value={password} onChangeText={setPassword} secureTextEntry={!visible} autoComplete="current-password" autoCapitalize="none" placeholder="Enter your password" editable={!busy}

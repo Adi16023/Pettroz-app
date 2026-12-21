@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Pettroz",
+    "name": "Petrozz",
     "slug": "pettroz-app",
     "scheme": "pettroz",
     "version": "1.0.0",
@@ -33,8 +33,8 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Pettroz uses the camera to scan bills and read meter values.",
-          "photosPermission": "Pettroz reads meter values from bill photos you choose.",
+          "cameraPermission": "Petrozz uses the camera to scan bills and read meter values.",
+          "photosPermission": "Petrozz reads meter values from bill photos you choose.",
           "microphonePermission": false
         }
       ],
@@ -43,7 +43,7 @@
         {
           "backgroundColor": "#f4f1ee",
           "image": "./assets/wordmark.png",
-          "imageWidth": 180
+          "imageWidth": 220
         }
       ]
     ]

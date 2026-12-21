@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Build an installable Android APK for Pettroz.
+# Build an installable Android APK for Petrozz.
 # Usage:
 #   npm run apk
 #   bash scripts/build-apk.sh
 #
-# The APK is copied to dist/pettroz.apk.
+# The APK is copied to dist/petrozz.apk.
 # The first run downloads a local JDK and Android SDK into ~/.cache/pettroz-android
 # when they are not already installed. Later runs reuse that toolchain.
 
@@ -15,7 +15,7 @@ cd "$ROOT"
 
 TOOLCHAIN="${PETTROZ_ANDROID_CACHE:-$HOME/.cache/pettroz-android}"
 OUT_DIR="$ROOT/dist"
-OUT_APK="$OUT_DIR/pettroz.apk"
+OUT_APK="$OUT_DIR/petrozz.apk"
 
 log() { printf '\n==> %s\n' "$*"; }
 

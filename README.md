@@ -1,4 +1,4 @@
-# Pettroz mobile
+# Petrozz mobile
 
 Native React Native + Expo client for the existing Petroz backend. Android and
 iOS share the same accounts, outlet data, API contracts and permission model.
@@ -124,7 +124,7 @@ npx eas-cli@latest build --profile preview --platform android
 npx eas-cli@latest build --profile development --platform ios
 ```
 
-`npm run apk` builds a sideloadable Android APK locally and writes it to `dist/pettroz.apk`. The first run downloads a JDK and Android SDK into `~/.cache/pettroz-android` when they are not already installed.
+`npm run apk` builds a sideloadable Android APK locally and writes it to `dist/petrozz.apk`. The first run downloads a JDK and Android SDK into `~/.cache/pettroz-android` when they are not already installed.
 
 These commands upload the project to Expo's build service and require your Expo
 account. No cloud build or store submission is performed automatically.
