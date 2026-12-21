@@ -24,6 +24,7 @@ import { colors, fonts, surface } from "../../ui/theme";
 import { FormActions, QueryState, managers, permitted, useClock, useFeedback, useFormBack } from "./common";
 import { uuid } from "./audit-model";
 import { buildShiftPayload } from "./shift-payload";
+import { ScanReadingSheet } from "./scan-reading";
 import { entryFreshness } from "./shift-entry-query";
 import { businessDayKey, cutoffOf, overlapsDay } from "./daily-model";
 import { useCompactTabBar } from "../../core/tab-bar";
@@ -449,6 +450,8 @@ const entryStyles = StyleSheet.create({
   fuelPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   fuelPillText: { fontFamily: fonts.semibold, fontSize: 11 },
   meterRow: { flexDirection: "row", gap: 6 },
+  scanLink: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingVertical: 6 },
+  scanLinkText: { color: colors.primary, fontSize: 14, fontFamily: fonts.semibold },
   meterCell: { flex: 1, minWidth: 0, borderRadius: 10, backgroundColor: colors.subtle, paddingHorizontal: 8, paddingVertical: 6, gap: 2 },
   meterEditable: { backgroundColor: colors.surface },
   meterSold: { backgroundColor: "#ecfdf5" },
@@ -1197,6 +1200,21 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
   const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setDirty(true); feedback.setNotice(null); };
   const patchEntry = (patch: Partial<Entry>) => change(setEntry)({ ...entry, ...patch });
   const patchPump = (index: number, patch: Partial<Nozzle>) => change(setPumps)(pumps.map((p, i) => i === index ? { ...p, ...patch } : p));
+  const [scanIndex, setScanIndex] = useState<number | null>(null);
+  const applyClosing = (index: number, value: string) => {
+    const p = ratedPumps[index];
+    if (!p) return;
+    const closing = value.trim() ? Number(value) : NaN;
+    const nextLitres = Math.max(0, closing - p.opening - p.test);
+    const nextGross = nextLitres * p.rate;
+    const offer = offers.find(item => item.id === (p.offerId ?? selectedOfferIds[0]));
+    patchPump(index, {
+      closing,
+      rate: p.rate,
+      offerId: offer && offerAppliesToFuel(offer, p.fuel) ? offer.id : p.offerId ?? null,
+      discount: offer && offerAppliesToFuel(offer, p.fuel) ? discountForSale(offer, nextLitres, nextGross) : 0,
+    });
+  };
   const shiftDay = new Date(shift.startsAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   const offers = (offersQuery.data ?? source.offers ?? []).filter(offer => offerIsActive(offer, shiftDay));
   const liveRates = productsQuery.data?.filter(product => product.kind === "fuel" && product.active !== false) ?? [];
@@ -1557,18 +1575,7 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
               </View>
               <View style={entryStyles.meterRow}>
                 <MeterCell label="Opening" value={numberText(p.opening)} disabled />
-                <MeterCell label="Closing" value={numberText(p.closing)} editable disabled={closingDisabled} onChange={value => {
-                  const closing = value.trim() ? Number(value) : NaN;
-                  const nextLitres = Math.max(0, closing - p.opening - p.test);
-                  const nextGross = nextLitres * p.rate;
-                  const offer = offers.find(item => item.id === (p.offerId ?? selectedOfferIds[0]));
-                  patchPump(i, {
-                    closing,
-                    rate: p.rate,
-                    offerId: offer && offerAppliesToFuel(offer, p.fuel) ? offer.id : p.offerId ?? null,
-                    discount: offer && offerAppliesToFuel(offer, p.fuel) ? discountForSale(offer, nextLitres, nextGross) : 0,
-                  });
-                }} />
+                <MeterCell label="Closing" value={numberText(p.closing)} editable disabled={closingDisabled} onChange={value => applyClosing(i, value)} />
                 <MeterCell label="Test (L)" value={numberText(p.test)} editable disabled={testDisabled} onChange={value => patchPump(i, { test: value.trim() ? Number(value) : NaN, rate: p.rate })} />
                 <MeterCell label="Sold (L)" value={Number.isFinite(litres) ? quantity(litres) : "—"} tone="sold" />
               </View>
@@ -1577,10 +1584,15 @@ function EntryForm({ bundle, detail, onBack, refresh }: { bundle: Bundle; detail
                 {discount > 0 ? <Text style={entryStyles.pumpMeta}>Disc. {money(discount)}</Text> : null}
                 <Text style={[entryStyles.pumpMeta, entryStyles.pumpSales]}>Sales amount {money(saleAfterDiscount(gross, discount))}</Text>
               </View>
+              {!closingDisabled ? <Pressable accessibilityRole="button" accessibilityLabel={`Scan closing reading for ${p.label}`} onPress={() => setScanIndex(i)} style={entryStyles.scanLink}>
+                <Icon name="receipt-outline" size={16} color={colors.primary} /><Text style={entryStyles.scanLinkText}>Scan reading from bill</Text>
+              </Pressable> : null}
               {!canEntry && own ? <Button title="Save closing reading" busy={write.busy} disabled={disabled || !pumpPermission} onPress={() => { void saveReading(i); }} /> : null}
             </View>;
           })}
           {!ratedPumps.length ? <Empty text="No nozzles assigned to this shift." /> : null}
+          <ScanReadingSheet visible={scanIndex !== null} label={scanIndex !== null ? ratedPumps[scanIndex]?.label ?? "" : ""} opening={scanIndex !== null ? ratedPumps[scanIndex]?.opening ?? NaN : NaN}
+            onClose={() => setScanIndex(null)} onPick={value => { if (scanIndex !== null) applyClosing(scanIndex, String(value)); }} />
         </View>
         <Section title="Payment summary">
           <KpiGrid>

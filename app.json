@@ -31,6 +31,14 @@
       "expo-font",
       "expo-sharing",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Pettroz uses the camera to scan bills and read meter values.",
+          "photosPermission": "Pettroz reads meter values from bill photos you choose.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#f4f1ee",
