@@ -15,7 +15,8 @@ export function configureAuth(token: string | null, expire?: () => void) {
 export interface ApiOptions { method?: string; body?: unknown; signal?: AbortSignal; public?: boolean }
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const token = currentToken;
-  const headers: Record<string, string> = { Accept: "application/json" };
+  // Tells the server this is the mobile app, so the session does not expire like a web one.
+  const headers: Record<string, string> = { Accept: "application/json", "X-Client": "mobile" };
   if (token && !options.public) headers.Authorization = `Bearer ${token}`;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   const controller = new AbortController();

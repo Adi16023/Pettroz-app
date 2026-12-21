@@ -69,7 +69,8 @@ export default function RootLayout() {
         void useSession.getState().logout("Your session has expired. Please sign in again.");
       }
     };
-    const timeout = token ? setTimeout(check, Math.max(0, sessionExpiresAt(token) - Date.now())) : undefined;
+    const wait = token ? sessionExpiresAt(token) - Date.now() : Number.POSITIVE_INFINITY;
+    const timeout = Number.isFinite(wait) ? setTimeout(check, Math.max(0, wait)) : undefined;
     const listener = AppState.addEventListener("change", state => {
       if (Platform.OS !== "web") focusManager.setFocused(state === "active");
       if (state === "active") check();

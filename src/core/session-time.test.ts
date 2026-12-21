@@ -11,4 +11,8 @@ describe("absolute session expiry", () => {
   it("rejects malformed or missing timestamps", () => {
     for (const value of ["bad", "a.b.c", token({}), token({ iat: "1", exp: 5 }), token({ iat: 0, exp: null })]) expect(sessionExpiresAt(value)).toBe(0);
   });
+  it("never expires a mobile token that was issued without an expiry", () => {
+    expect(sessionExpiresAt(token({ iat: 1000, client: "mobile" }))).toBe(Number.POSITIVE_INFINITY);
+    expect(sessionExpiresAt(token({ iat: 1000 }))).toBe(0);
+  });
 });
