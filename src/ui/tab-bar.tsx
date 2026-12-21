@@ -9,6 +9,7 @@ import { Icon } from "./icon";
 import { Text } from "./typography";
 import { colors, fonts } from "./theme";
 import { hrms } from "./hrms-theme";
+import { isTenantRole } from "../core/roles";
 
 const FAB_SIZE = 56;
 /** Compact: no tile — just a 24px glyph tinted with secondary (same slot as other tabs). */
@@ -46,7 +47,7 @@ export function AppTabBar({ state, descriptors, emitter, navigateToTab }: TabBar
   const role = useSession(s => s.user?.role);
   const openAttendance = useAttendanceNav(s => s.open);
   const showAttendanceHome = useAttendanceNav(s => s.showHome);
-  const hrmsMode = role === "attendance";
+  const hrmsMode = isTenantRole(role);
   const compact = useTabBarCompact();
   const [width, setWidth] = useState(0);
   const [progress] = useState(() => new Animated.Value(compact || hrmsMode ? 1 : 0));

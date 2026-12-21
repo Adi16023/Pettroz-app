@@ -69,9 +69,9 @@ describe("secure session lifecycle", () => {
   });
 });
 
-describe("petrozz blocks attendance sign in", () => {
-  it("rejects attendance accounts at login", async () => {
-    vi.mocked(api).mockResolvedValueOnce({ token: token(), user: { ...user, role: "attendance" } });
+describe("petrozz blocks admin, hr and employee sign in", () => {
+  it("rejects admin accounts at login", async () => {
+    vi.mocked(api).mockResolvedValueOnce({ token: token(), user: { ...user, role: "admin" } });
     await expect(useSession.getState().login("9999999999", "pw")).rejects.toThrow(/Amigozz/);
     expect(useSession.getState().user).toBeNull();
   });

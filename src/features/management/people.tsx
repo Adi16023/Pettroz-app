@@ -316,12 +316,12 @@ export function AdminUsersScreen() {
       fields: [
         field("name", "Name", { required: true }), field("phone", "Mobile", { kind: "phone", required: true }),
         field("email", "Email", { kind: "email" }), field("password", "Initial password", { kind: "password", required: true }),
-        field("role", "Account role", { options: [{ value: "owner", label: "Dealer" }, { value: "attendance", label: "Attendance" }] }),
-        field("outletId", "Outlet", { options: [{ label: "Choose an outlet", value: "" }, ...outlets.map(o => ({ value: o.id, label: o.name }))], required: true, hidden: d => d.role === "attendance" }),
-        field("businessType", "Business type", { required: true, hidden: d => d.role !== "attendance", options: BUSINESS_TYPE_OPTIONS }),
-        field("businessTypeOther", "Specify business type", { required: true, hidden: d => d.role !== "attendance" || text(d.businessType) !== "Others" }),
-        field("businessName", "Business name", { required: true, hidden: d => d.role !== "attendance" }),
-        field("officeAddress", "Office address", { required: true, kind: "multiline", hidden: d => d.role !== "attendance" }),
+        field("role", "Account role", { options: [{ value: "owner", label: "Dealer" }, { value: "admin", label: "Admin" }] }),
+        field("outletId", "Outlet", { options: [{ label: "Choose an outlet", value: "" }, ...outlets.map(o => ({ value: o.id, label: o.name }))], required: true, hidden: d => d.role === "admin" }),
+        field("businessType", "Business type", { required: true, hidden: d => d.role !== "admin", options: BUSINESS_TYPE_OPTIONS }),
+        field("businessTypeOther", "Specify business type", { required: true, hidden: d => d.role !== "admin" || text(d.businessType) !== "Others" }),
+        field("businessName", "Business name", { required: true, hidden: d => d.role !== "admin" }),
+        field("officeAddress", "Office address", { required: true, kind: "multiline", hidden: d => d.role !== "admin" }),
       ],
       defaults: { name: "", phone: "", email: "", password: "", role: "owner", outletId: "", businessType: "", businessTypeOther: "", businessName: "", officeAddress: "" },
       rowSubtitle: row => `${text(row.role)} · ${text(row.phone)} · ${text(row.businessName) || (row.outletNames as string[] ?? []).join(", ") || "No business"}`,
@@ -334,14 +334,14 @@ export function AdminUsersScreen() {
       }),
       save: (draft, _original, write) => {
         if (text(draft.password).length < 4) throw new Error("Password must be at least 4 characters.");
-        if (draft.role === "attendance") {
+        if (draft.role === "admin") {
           const businessType = resolveBusinessType(text(draft.businessType), text(draft.businessTypeOther));
           if (!text(draft.businessType)) throw new Error("Business type is required.");
           if (text(draft.businessType) === "Others" && !text(draft.businessTypeOther).trim()) throw new Error("Enter the business type for Others.");
           if (!text(draft.businessName)) throw new Error("Business name is required.");
           if (!text(draft.officeAddress)) throw new Error("Office address is required.");
           return write.save("/api/admin/users", {
-            name: draft.name, phone: draft.phone, email: draft.email, password: draft.password, role: "attendance",
+            name: draft.name, phone: draft.phone, email: draft.email, password: draft.password, role: "admin",
             businessType, businessName: text(draft.businessName), officeAddress: text(draft.officeAddress),
           });
         }

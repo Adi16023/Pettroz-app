@@ -45,7 +45,7 @@ export function AttendancePolicies({ onFormOpenChange, forceBusinessProfile = fa
     fallback: section === "general" && control.source === "Company name" ? text(query.data?.businessName || outlet.name)
       : section === "general" && control.source === "Company address" ? text(query.data?.officeAddress || [outlet.address, outlet.city].filter(Boolean).join(", ")) : control.fallback,
   })) }));
-  const mayWrite = ["owner", "manager", "super_admin", "attendance"].includes(user?.role ?? "");
+  const mayWrite = ["owner", "manager", "super_admin", "admin", "hr"].includes(user?.role ?? "");
   useNestedDismiss(directory, () => {
     if (directoryForm) confirmAction("Discard user changes?", "Unsaved employee changes will be lost.", () => setDirectory(false));
     else setDirectory(false);
@@ -91,7 +91,7 @@ export function AttendancePolicies({ onFormOpenChange, forceBusinessProfile = fa
     <Tabs value={section} options={options(["general", "attendance", "payroll", "leave", "users", "roles"])} onChange={next => { setSection(next); setNotice(null); }} />
     <ErrorNotice message={actionError || (error ? messageOf(error) : write.error)} retry={() => { setActionError(null); void query.refetch(); void people.refetch(); }} />
     {notice ? <Section><Label>{notice}</Label></Section> : null}
-    {user?.role === "attendance" ? <Section title="Business profile">
+    {user?.role === "admin" ? <Section title="Business profile">
       <Detail data={{
         "Business type": user.businessType || query.data?.businessType || "—",
         "Business name": user.businessName || query.data?.businessName || "—",
@@ -110,7 +110,7 @@ export function AttendancePolicies({ onFormOpenChange, forceBusinessProfile = fa
       </RecordCard>)}
       <Label muted>The permission matrix below is the web attendance policy matrix; operational staff permissions are managed separately.</Label>
     </Section> : null}
-    {section === "roles" ? <Section title="System roles">{["owner", "manager", "staff", "attendance"].map(role => <RecordCard key={role} title={role} subtitle={`${(people.data ?? []).filter(p => p.role === role).length} users`} badge="System" />)}</Section> : null}
+    {section === "roles" ? <Section title="System roles">{["owner", "manager", "staff", "admin", "hr", "employee"].map(role => <RecordCard key={role} title={role} subtitle={`${(people.data ?? []).filter(p => p.role === role).length} users`} badge="System" />)}</Section> : null}
     {query.isLoading || people.isLoading ? <Loading /> : groups.map(group => {
       const current = readPolicy(saved, group.controls);
       return <Section key={group.title} title={group.title}>

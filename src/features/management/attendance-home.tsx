@@ -17,6 +17,7 @@ import {
 } from "./attendance-calculations";
 import { text, type RecordData } from "./shared";
 import { useAttendanceNav, type AttendanceIntent, type AttendanceSection } from "./attendance-nav";
+import { isTenantRole } from "../../core/roles";
 
 const crewOnly = (row: RecordData) => (row.role === "staff" || row.role === "manager") && row.active !== false;
 
@@ -127,7 +128,7 @@ export function AttendanceHome() {
     void refreshIdentity();
   };
 
-  const stayHere = user?.role !== "attendance";
+  const stayHere = !isTenantRole(user?.role);
 
   function go(href: "/attendance" | "/leave" | "/employees") {
     if (!stayHere) router.push(href);

@@ -9,6 +9,6 @@ function businessProfileComplete(user: { businessType?: string | null; businessN
 export default function LeaveTab() {
   const { user, outletId } = useSession();
   if (!user) return null;
-  if (user.role === "attendance" && (!outletId || !businessProfileComplete(user))) return <AttendancePolicies forceBusinessProfile />;
+  if (user.role === "admin" && (!outletId || !businessProfileComplete(user))) return <AttendancePolicies forceBusinessProfile />;
   return <AttendanceLeaveScreen />;
 }

@@ -21,7 +21,7 @@ export function canOpenManagement(module: string, user: User): boolean {
   if (module === "staff") return role === "owner" || role === "manager" || role === "super_admin";
   if (module === "audit") return role === "owner" || role === "manager" || role === "auditor" || role === "super_admin";
   if (module === "attendance") {
-    if (["owner", "manager", "auditor", "attendance", "super_admin"].includes(role)) return true;
+    if (["owner", "manager", "auditor", "admin", "hr", "employee", "super_admin"].includes(role)) return true;
     return role === "staff" && !user.permissionRevokes.includes("attendance")
       && (user.permissionGrants.includes("attendance") || (STAFF_DEFAULTS[user.staffType ?? "custom"] ?? []).includes("attendance"));
   }

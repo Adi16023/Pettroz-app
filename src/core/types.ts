@@ -1,4 +1,4 @@
-export type Role = "super_admin" | "owner" | "manager" | "staff" | "credit_customer" | "auditor" | "accounts_auditor" | "attendance";
+export type Role = "super_admin" | "owner" | "manager" | "staff" | "credit_customer" | "auditor" | "accounts_auditor" | "admin" | "hr" | "employee";
 export type StaffType = "cashier" | "pump_boy" | "supervisor" | "air_boy" | "dsm" | "custom";
 export interface User {
   id: string;

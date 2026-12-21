@@ -26,7 +26,7 @@ interface Session {
 let attempt = 0;
 const userSchema = z.object({
   id: z.string().min(1), name: z.string(),
-  role: z.enum(["super_admin", "owner", "manager", "staff", "credit_customer", "auditor", "accounts_auditor", "attendance"]),
+  role: z.enum(["super_admin", "owner", "manager", "staff", "credit_customer", "auditor", "accounts_auditor", "admin", "hr", "employee"]),
   phone: z.string().nullable().optional(), email: z.string().nullable().optional(),
   designation: z.string().nullable().optional(),
   staffType: z.enum(["cashier", "pump_boy", "supervisor", "air_boy", "dsm", "custom"]).nullable().optional(),

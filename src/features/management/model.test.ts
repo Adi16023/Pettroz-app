@@ -14,7 +14,9 @@ const seats: { role: Role; allowed: string[] }[] = [
   { role: "credit_customer", allowed: ["support"] },
   { role: "auditor", allowed: ["attendance", "support", "audit"] },
   { role: "accounts_auditor", allowed: ["support"] },
-  { role: "attendance", allowed: ["attendance", "support"] },
+  { role: "admin", allowed: ["attendance", "support"] },
+  { role: "hr", allowed: ["attendance", "support"] },
+  { role: "employee", allowed: ["attendance", "support"] },
 ];
 
 describe("management role access", () => {

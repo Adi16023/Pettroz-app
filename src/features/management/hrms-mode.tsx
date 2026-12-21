@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useSession } from "../../core/session";
+import { isTenantRole } from "../../core/roles";
 
 const HrmsWorkspaceContext = createContext(false);
 
@@ -11,5 +12,5 @@ export function HrmsWorkspace({ children }: { children: ReactNode }) {
 export function useHrmsMode() {
   const workspace = useContext(HrmsWorkspaceContext);
   const role = useSession(s => s.user?.role);
-  return workspace || role === "attendance";
+  return workspace || isTenantRole(role);
 }

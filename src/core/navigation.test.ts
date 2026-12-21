@@ -13,7 +13,7 @@ describe("web navigation parity", () => {
   });
   it("keeps customer and attendance roles isolated", () => {
     expect(allowedModuleIds({ ...base, role: "credit_customer" })).toEqual(["ledger", "support"]);
-    expect(allowedModuleIds({ ...base, role: "attendance" })).toEqual(["attendance", "support"]);
+    for (const role of ["admin", "hr", "employee"] as const) expect(allowedModuleIds({ ...base, role })).toEqual(["attendance", "support"]);
     expect(modulesFor({ ...base, role: "credit_customer" })[0].label).toBe("My account");
   });
   it("only exposes current platform admin tools", () => {
@@ -41,7 +41,7 @@ describe("web navigation parity", () => {
     expect(canVisit({ ...base, role: "accounts_auditor" }, "staff")).toBe(false);
   });
   it("defines a valid, permitted landing screen for every role", () => {
-    const roles: Role[] = ["owner", "manager", "staff", "credit_customer", "auditor", "accounts_auditor", "attendance", "super_admin"];
+    const roles: Role[] = ["owner", "manager", "staff", "credit_customer", "auditor", "accounts_auditor", "admin", "hr", "employee", "super_admin"];
     for (const role of roles) {
       expect(canVisit({ ...base, role }, homeModule(role))).toBe(true);
       for (const id of allowedModuleIds({ ...base, role })) expect(modules.some(module => module.id === id)).toBe(true);

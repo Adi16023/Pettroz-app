@@ -53,7 +53,7 @@ export function useFinance() {
   const { user, outletId, outlets } = useSession();
   const role = user?.role ?? "";
   const dealer = ["owner", "manager", "super_admin"].includes(role);
-  const writable = !["auditor", "accounts_auditor", "credit_customer", "attendance", ""].includes(role);
+  const writable = !["auditor", "accounts_auditor", "credit_customer", "admin", "hr", "employee", ""].includes(role);
   const can = (permission: string) => {
     if (dealer) return true;
     if (role !== "staff" || !user) return false;

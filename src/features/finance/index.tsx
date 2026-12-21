@@ -10,6 +10,7 @@ import { CapitalScreen } from "./capital";
 import { ExpensesScreen } from "./expenses";
 import { ExportsScreen } from "./exports";
 import { useFinance } from "./shared";
+import { isTenantRole } from "../../core/roles";
 
 export function FinanceScreen({ module }: { module: string }) {
   const { user, outletId } = useSession();
@@ -17,7 +18,7 @@ export function FinanceScreen({ module }: { module: string }) {
   if (!user || !outletId) return <Screen title="Finance"><ErrorNotice message="Choose an accessible outlet to view financial records." /></Screen>;
   if (user.role === "credit_customer") return ["credit", "ledger"].includes(module) ? <CreditScreen ledger /> :
     <Screen title="Finance"><ErrorNotice message="Your account has read-only access to your own ledger." /></Screen>;
-  if (user.role === "attendance") return <Screen title="Finance"><ErrorNotice message="Financial records are not available to the attendance role." /></Screen>;
+  if (isTenantRole(user.role)) return <Screen title="Finance"><ErrorNotice message="Financial records are not available to admin, HR or employee accounts." /></Screen>;
   if (user.role === "staff" && !(
     (module === "credit" && can("credit_sale")) ||
     (module === "expenses" && (can("expenses") || can("salary_advance"))) ||

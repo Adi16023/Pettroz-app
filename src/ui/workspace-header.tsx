@@ -15,6 +15,7 @@ import { canVisit, modulesFor, roleLabel, type Module } from "../core/navigation
 import { Picker } from "./index";
 import { colors } from "./theme";
 import { dismissNestedBack } from "./nested-back";
+import { isTenantRole } from "../core/roles";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -105,7 +106,7 @@ export function WorkspaceHeader() {
   }
 
   if (!user) return null;
-  const hrmsMode = user.role === "attendance";
+  const hrmsMode = isTenantRole(user.role);
   const outlet = outlets.find(item => item.id === outletId);
   const outletOptions = outlets.map(item => ({
     value: item.id,

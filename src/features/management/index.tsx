@@ -15,13 +15,13 @@ function businessProfileComplete(user: { businessType?: string | null; businessN
 export function ManagementScreen({ module }: { module: string }) {
   const { user, outletId } = useSession();
   if (!user || !canOpenManagement(module, user)) return <Screen title="Access restricted"><Section><Label>This module is not available for your role.</Label></Section></Screen>;
-  if (!outletId && user.role === "attendance" && module === "attendance") {
+  if (!outletId && user.role === "admin" && module === "attendance") {
     return <AttendancePolicies forceBusinessProfile />;
   }
   if (!outletId && !["support", "admin-support", "admin-users"].includes(module)) return <Screen title="Select an outlet">
     <Empty text="Choose an outlet to view this module." />
   </Screen>;
-  if (module === "attendance" && user.role === "attendance" && !businessProfileComplete(user)) {
+  if (module === "attendance" && user.role === "admin" && !businessProfileComplete(user)) {
     return <AttendancePolicies forceBusinessProfile />;
   }
   switch (module) {

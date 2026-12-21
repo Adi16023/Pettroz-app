@@ -25,6 +25,7 @@ import { ReportsHub } from "./reports-hub";
 import { SettingsHub } from "./settings-hub";
 import { AttendanceHome } from "./attendance-home";
 import { HrmsWorkspace, useHrmsMode } from "./hrms-mode";
+import { isTenantManager, isTenantRole } from "../../core/roles";
 
 type SubProps = { onFormOpenChange?: (open: boolean) => void };
 const dayOf = (value: unknown) => {
@@ -43,7 +44,7 @@ export function AttendanceScreen({ initialSection }: { initialSection?: Attendan
   const [tab, setTab] = useState<AttendanceSection>(initialSection ?? navSection);
   const [, setFormOpen] = useState(false);
   const props = { onFormOpenChange: setFormOpen };
-  const dealerWorkspace = role !== "attendance";
+  const dealerWorkspace = !isTenantRole(role);
   const [seenNav, setSeenNav] = useState(navSection);
   if (navSection && navSection !== seenNav) {
     setSeenNav(navSection);
@@ -131,7 +132,7 @@ function AttendanceRecords(props: SubProps) {
   const people = useResource<RecordData[]>(scoped("/api/parties", outletId));
   const punches = useResource<RecordData[]>(scoped("/api/attendance", outletId));
   const [day, setDay] = useState("");
-  const mayWrite = user?.role === "owner" || user?.role === "manager" || user?.role === "attendance";
+  const mayWrite = user?.role === "owner" || user?.role === "manager" || isTenantManager(user?.role);
   const hrmsMode = useHrmsMode();
   const todayRows = (punches.data ?? []).filter(row => dayOf(row.checkIn) === today());
   const onDuty = todayRows.filter(row => !row.checkOut).length;
@@ -221,7 +222,7 @@ function AttendanceEmployees(props: SubProps) {
 
 function EmployeeProfiles(props: SubProps) {
   const { user, outletId } = useSession();
-  const canEdit = user?.role === "attendance";
+  const canEdit = user?.role === "admin";
   const profileFields = [
     field("gender", "Gender", { options: options(["", "Male", "Female", "Other"]) }), field("dob", "Date of birth", { kind: "date" }),
     field("department", "Department"), field("employmentType", "Employment type", { options: options(["Full Time", "Part Time", "Contract"]) }),
@@ -290,7 +291,7 @@ export function LeaveScreen(props: SubProps = {}) {
   const { user, outletId } = useSession();
   const people = useResource<RecordData[]>(scoped("/api/parties", outletId));
   const dealer = useResource<RecordData>(outletId ? scoped("/api/dealer", outletId) : "/api/dealer");
-  const desk = ["owner", "manager", "super_admin", "attendance"].includes(user?.role ?? "");
+  const desk = ["owner", "manager", "super_admin", "admin", "hr"].includes(user?.role ?? "");
   const eligible = (people.data ?? []).filter(p => crewOnly(p) && (desk || p.id === user?.id));
   const hrmsMode = useHrmsMode();
   const leaveEntitlement = text(object(object(object(object(dealer.data?.prefs).attendance).leave).fields)["Annual entitlement (days)"]) || "12";
@@ -332,7 +333,7 @@ function LeaveDecision({ row }: { row: RecordData }) {
 function QueryScreen(props: SubProps) {
   const { user, outletId } = useSession();
   const people = useResource<RecordData[]>(scoped("/api/parties", outletId));
-  const dealer = ["owner", "manager", "super_admin", "attendance"].includes(user?.role ?? "");
+  const dealer = ["owner", "manager", "super_admin", "admin", "hr"].includes(user?.role ?? "");
   const eligible = (people.data ?? []).filter(p => crewOnly(p) && p.active !== false && (dealer || p.id === user?.id));
   const intent = useAttendanceNav(s => s.intent);
   const clearIntent = useAttendanceNav(s => s.clearIntent);
@@ -364,7 +365,7 @@ function QueryScreen(props: SubProps) {
 function PayrollScreen(props: SubProps) {
   const { user, outletId } = useSession();
   const people = useResource<RecordData[]>(scoped("/api/parties", outletId));
-  const canWrite = ["owner", "manager", "super_admin", "attendance"].includes(user?.role ?? "");
+  const canWrite = ["owner", "manager", "super_admin", "admin", "hr"].includes(user?.role ?? "");
   const baseFields: FormField[] = [
     field("partyId", "Employee", { required: true, options: [{ value: "", label: "Choose employee" }, ...(people.data ?? []).filter(crewOnly).map(p => ({ value: p.id!, label: text(p.name) }))] }),
     field("month", "Pay month (YYYY-MM)", { required: true }), field("days", "Payable days", { kind: "number", required: true }),

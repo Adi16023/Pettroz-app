@@ -4,11 +4,12 @@ import { colors } from "../../../ui";
 import { AppTabBar } from "../../../ui/tab-bar";
 import { homeModule, modulesFor } from "../../../core/navigation";
 import { useSession } from "../../../core/session";
+import { isTenantRole } from "../../../core/roles";
 
 export default function TabLayout() {
   const user = useSession(s => s.user);
   const allowed = user ? modulesFor(user) : [];
-  const attendance = user?.role === "attendance";
+  const attendance = isTenantRole(user?.role);
   const canBill = !attendance && allowed.some(module => module.id === "billing");
   const homeTitle = attendance
     ? "Home"

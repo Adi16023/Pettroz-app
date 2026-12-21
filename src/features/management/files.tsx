@@ -50,7 +50,7 @@ export function StaffAttachments({ person }: { person: RecordData }) {
   usePreventRemove(busy, () => { /* Keep the employee open until its upload or attachment write finishes. */ });
   const profile = object(person.profile);
   const documents = records(profile.documents);
-  const canWrite = ["owner", "super_admin", "attendance"].includes(user?.role ?? "");
+  const canWrite = ["owner", "super_admin", "admin", "hr"].includes(user?.role ?? "");
   const photoUrl = text(profile.photoUrl || person.photoUrl);
   async function upload() {
     let asset: DocumentPicker.DocumentPickerAsset | null = null;

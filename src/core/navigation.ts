@@ -53,7 +53,7 @@ export function allowedModuleIds(user: User): string[] {
   switch (user.role) {
     case "super_admin": return ["admin-users", "admin-support"];
     case "credit_customer": return ["ledger", "support"];
-    case "attendance": return ["attendance", "support"];
+    case "admin": case "hr": case "employee": return ["attendance", "support"];
     case "auditor": return ["audit", "dashboard", "dsr", "shifts", "attendance", "sales", "dip", "stock-variation", "expenses", "cash", "credit", "support"];
     case "accounts_auditor": return ["sales", "vendors", "purchases", "banking", "capital", "expenses", "cash", "ledger", "exports", "support"];
   }
@@ -89,8 +89,8 @@ export function modulesFor(user: User): Module[] {
 export const canVisit = (user: User, module: string) => allowedModuleIds(user).includes(module);
 export const isReadOnly = (user: User | null) => user?.role === "auditor" || user?.role === "accounts_auditor" || user?.role === "credit_customer";
 export function homeModule(role: Role): string {
-  return { super_admin: "admin-users", owner: "dashboard", manager: "dashboard", staff: "my-shift", credit_customer: "ledger", auditor: "audit", accounts_auditor: "exports", attendance: "attendance" }[role];
+  return { super_admin: "admin-users", owner: "dashboard", manager: "dashboard", staff: "my-shift", credit_customer: "ledger", auditor: "audit", accounts_auditor: "exports", admin: "attendance", hr: "attendance", employee: "attendance" }[role];
 }
 export function roleLabel(role: Role): string {
-  return { super_admin: "Super admin", owner: "Dealer / Owner", manager: "Site manager", staff: "Staff", credit_customer: "Credit customer", auditor: "SO auditor", accounts_auditor: "Accounts auditor", attendance: "Attendance" }[role];
+  return { super_admin: "Super admin", owner: "Dealer / Owner", manager: "Site manager", staff: "Staff", credit_customer: "Credit customer", auditor: "SO auditor", accounts_auditor: "Accounts auditor", admin: "Admin", hr: "HR", employee: "Employee" }[role];
 }
