@@ -19,6 +19,7 @@ import {
 import { confirmAction, Editor, field, text, useNestedDismiss, type RecordData } from "./shared";
 import { localDateTime, punchTime } from "./model";
 import { useAttendanceNav } from "./attendance-nav";
+import { PumpLocationCard } from "./attendance-map";
 
 const crewOnly = (row: RecordData) => (row.role === "staff" || row.role === "manager") && row.active !== false;
 const clock = (value: unknown) => {
@@ -155,6 +156,7 @@ export function AttendanceDesk({ onFormOpenChange }: { onFormOpenChange?: (open:
           { key: "out", title: "Check Out", time: selectedPunch.checkOut ? clock(selectedPunch.checkOut) : "--:--", meta: selectedPunch.checkOut ? "Recorded" : "Not yet checked out", tone: selectedPunch.checkOut ? "present" : "pending" },
         ]} />
       </HrmsSoftCard>
+      <PumpLocationCard punch={selectedPunch} />
       <ErrorNotice message={write.error} />
       {!selectedPunch.checkOut ? <HrmsCta title="Check Out" busy={write.busy} onPress={() => confirmAction("Check out employee?", "Record the current time as check-out.", () => { void checkOut(selectedPunch).catch(() => undefined); }, false)} /> : null}
     </Screen>;
@@ -211,6 +213,7 @@ export function AttendanceDesk({ onFormOpenChange }: { onFormOpenChange?: (open:
       { label: "Absent", value: String(Math.max(0, crew.length - new Set(dayPunches.map(r => r.partyId)).size)), tone: "absent" },
     ]} />}
 
+    <PumpLocationCard />
     <ErrorNotice message={error ? messageOf(error) : null} retry={reload} />
     <HrmsSearch value={search} onChangeText={setSearch} placeholder="Search employees" />
     {people.isLoading || punches.isLoading ? <Loading /> : null}

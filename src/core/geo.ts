@@ -1,0 +1,68 @@
+export interface GeoPoint { lat: number; lng: number }
+export interface Fence extends GeoPoint { radius: number }
+
+export const DEFAULT_RADIUS = 100;
+export const RADIUS_CHOICES = [50, 100, 200, 500] as const;
+
+const EARTH_METERS = 6371008.8;
+const rad = (deg: number) => deg * Math.PI / 180;
+
+export function validPoint(point: GeoPoint | null | undefined): point is GeoPoint {
+  if (!point) return false;
+  const { lat, lng } = point;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return false;
+  return !(lat === 0 && lng === 0);
+}
+
+/** Great-circle distance in metres (haversine). */
+export function distanceMeters(a: GeoPoint, b: GeoPoint): number {
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+export interface FenceCheck { distance: number; inside: boolean; margin: number }
+
+export function checkFence(point: GeoPoint, fence: Fence): FenceCheck {
+  const distance = distanceMeters(point, fence);
+  return { distance, inside: distance <= fence.radius, margin: fence.radius - distance };
+}
+
+export function distanceLabel(meters: number): string {
+  if (!Number.isFinite(meters)) return "—";
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(meters < 10000 ? 1 : 0)} km`;
+}
+
+const num = (value: unknown): number | null => {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+};
+
+const LAT_KEYS = ["lat", "latitude", "gpsLat", "checkInLat"];
+const LNG_KEYS = ["lng", "lon", "longitude", "gpsLng", "checkInLng"];
+
+/** Reads coordinates from an API record, tolerating the common field spellings. */
+export function pointOf(record: Record<string, unknown> | null | undefined): GeoPoint | null {
+  if (!record) return null;
+  const nested = record.location ?? record.gps ?? record.coords;
+  const source = nested && typeof nested === "object" ? { ...record, ...(nested as Record<string, unknown>) } : record;
+  const lat = LAT_KEYS.map(k => num(source[k])).find(v => v !== null) ?? null;
+  const lng = LNG_KEYS.map(k => num(source[k])).find(v => v !== null) ?? null;
+  if (lat === null || lng === null) return null;
+  const point = { lat, lng };
+  return validPoint(point) ? point : null;
+}
+
+export function parseFence(raw: string | null): Fence | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<Fence>;
+    const point = { lat: Number(value.lat), lng: Number(value.lng) };
+    const radius = Number(value.radius);
+    if (!validPoint(point) || !Number.isFinite(radius) || radius < 10 || radius > 5000) return null;
+    return { ...point, radius };
+  } catch { return null; }
+}

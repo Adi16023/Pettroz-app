@@ -55,7 +55,14 @@
           "imageWidth": 220
         }
       ],
-      "expo-build-properties"
+      "expo-build-properties",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Petrozz uses your location to check you are at the pump and to show it on the map.",
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ]
     ]
   }
 }
