@@ -21,6 +21,11 @@ export async function scanBillText(source: ScanSource): Promise<string | null> {
     recognize = (require("@react-native-ml-kit/text-recognition") as { default: { recognize: typeof recognize } }).default.recognize;
     if (typeof recognize !== "function") throw new Error(UNAVAILABLE);
   } catch { throw new Error(UNAVAILABLE); }
-  try { return (await recognize(result.assets[0].uri)).text; }
-  catch { throw new Error("Could not read text from that image. Try a clearer, well-lit photo."); }
+  const uri = result.assets[0].uri;
+  try { return (await recognize(uri)).text; }
+  catch (e) {
+    // Include the native error so a missing native module or a bad image can be told apart while testing.
+    const detail = e instanceof Error ? e.message : String(e);
+    throw new Error(`Could not read text from that image. Try a clearer, well-lit photo.\n\nDetails: ${detail}\nImage: ${uri}`);
+  }
 }

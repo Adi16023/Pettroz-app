@@ -14,12 +14,13 @@ export function ScanReadingSheet({ visible, label, opening, onClose, onPick }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<ReadingCandidate[] | null>(null);
-  const close = () => { setCandidates(null); setError(null); onClose(); };
+  const [rawText, setRawText] = useState<string | null>(null);
+  const close = () => { setCandidates(null); setRawText(null); setError(null); onClose(); };
   const scan = async (source: ScanSource) => {
     setBusy(true); setError(null);
     try {
       const text = await scanBillText(source);
-      if (text !== null) setCandidates(readingCandidates(text, opening));
+      if (text !== null) { setRawText(text); setCandidates(readingCandidates(text, opening)); }
     } catch (e) { setError(messageOf(e)); }
     finally { setBusy(false); }
   };
@@ -35,6 +36,8 @@ export function ScanReadingSheet({ visible, label, opening, onClose, onPick }: {
             {!c.valid ? <Text style={s.chipNote}>below opening</Text> : null}
           </Pressable>)}</View>
         : <Text style={s.hint}>No readings found. Try again with a clearer photo.</Text>) : null}
+      {rawText !== null ? <View style={s.debug}><Text style={s.debugTitle}>What was read (debug)</Text>
+        <Text selectable style={s.debugText}>{rawText.trim() || "(nothing recognised)"}</Text></View> : null}
       <Button title={candidates ? "Scan again with camera" : "Take photo"} busy={busy} onPress={() => { void scan("camera"); }} />
       <Button title="Choose from gallery" variant="secondary" disabled={busy} onPress={() => { void scan("library"); }} />
     </View>
@@ -49,5 +52,8 @@ const s = StyleSheet.create({
   chipLow: { borderColor: colors.border, backgroundColor: colors.subtle },
   chipText: { fontFamily: fonts.semibold, fontSize: 16, color: colors.primary },
   chipTextLow: { color: colors.muted },
+  debug: { borderRadius: 10, backgroundColor: colors.subtle, padding: 10, gap: 4 },
+  debugTitle: { fontFamily: fonts.semibold, fontSize: 12, color: colors.muted },
+  debugText: { fontSize: 12, color: colors.ink },
   chipNote: { fontSize: 11, color: colors.muted },
 });
